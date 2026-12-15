@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data', 'nexdesk.db');
+// NEXDESK_DB_PATH lets tests/deployments point at another database without touching data/.
+export const DB_PATH = process.env.NEXDESK_DB_PATH || path.join(__dirname, '..', 'data', 'nexdesk.db');
 
 class DB {
   constructor() {

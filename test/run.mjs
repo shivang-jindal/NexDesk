@@ -4,7 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data', 'nexdesk-test.db');
+const DB_PATH = path.join(__dirname, '..', 'data', `nexdesk-run-${process.pid}.db`);
+
+const fs = await import('node:fs');
+if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
 
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
@@ -78,7 +81,6 @@ assert(sim > 0 && sim < 1, 'normalized vectors between 0 and 1');
 
 // Cleanup
 db.close();
-const fs = await import('node:fs');
 if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
 
 console.log(`\n--- Results: ${passed} passed, ${failed} failed ---`);

@@ -294,47 +294,140 @@ function bindEvents(settings, providers, plugins) {
 
   // Data management
   document.getElementById('export-all-data')?.addEventListener('click', async () => {
-    toast.info('Preparing export...');
-    // Would call a backend endpoint
-    setTimeout(() => toast.success('Export would download as JSON'), 500);
+    try {
+      toast.info('Preparing export...');
+      const data = await api.exportData();
+      saveBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `nexdesk-export-${new Date().toISOString().slice(0, 10)}.json`);
+      toast.success('Export downloaded');
+    } catch (err) {
+      toast.error(err.message);
+    }
   });
   document.getElementById('export-encrypted')?.addEventListener('click', async () => {
     const password = document.getElementById('export-password').value;
     if (!password) return toast.error('Enter master password for encryption');
-    toast.info('Preparing encrypted export...');
-    setTimeout(() => toast.success('Encrypted export would download'), 500);
+    try {
+      toast.info('Encrypting export...');
+      const data = await api.exportDataEncrypted(password);
+      saveBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `nexdesk-export-encrypted-${new Date().toISOString().slice(0, 10)}.json`);
+      toast.success('Encrypted export downloaded');
+    } catch (err) {
+      toast.error(err.message);
+    }
   });
-  document.getElementById('import-data')?.addEventListener('click', () => {
+  document.getElementById('import-data')?.addEventListener('click', async () => {
     const file = document.getElementById('import-file').files[0];
     if (!file) return toast.error('Select a file first');
-    toast.info('Import not yet implemented');
+    try {
+      const parsed = JSON.parse(await file.text());
+      let password;
+      if (typeof parsed.encrypted === 'string') {
+        password = await Modal.prompt('This export is encrypted. Enter its password:', '', { title: 'Decrypt Import', type: 'password' });
+        if (!password) return;
+      }
+      const confirmed = await Modal.confirm('Importing merges the file into your workspace and overwrites records with the same IDs. Continue?', { title: 'Import Data', variant: 'primary', confirmText: 'Import' });
+      if (!confirmed) return;
+      const result = await api.importData(parsed.encrypted || parsed, 'merge', password);
+      toast.success(`Imported ${result.total} rows across ${Object.keys(result.tables).length} tables`);
+      renderSettings(document.getElementById('view-container'));
+    } catch (err) {
+      toast.error(err.message);
+    }
   });
   document.getElementById('clear-all-data')?.addEventListener('click', async () => {
-    const confirmed = await confirm('⚠️ This will DELETE ALL your data. Type "DELETE" to confirm.', { title: 'Clear All Data', variant: 'danger' });
-    if (confirmed) {
-      // Would need a dangerous API endpoint
-      toast.error('Clear all data not implemented for safety');
+    const typed = await Modal.prompt('This deletes all workspace data (projects, notes, tasks, chats, vault, workflows and backup records; backup files on disk are kept). Your account and settings are kept. Type DELETE to confirm:', '', { title: 'Clear All Data' });
+    if (typed === null) return;
+    if (typed !== 'DELETE') return toast.error('Confirmation did not match — nothing deleted');
+    try {
+      const result = await api.clearAllData('DELETE');
+      toast.success(`Cleared ${Object.keys(result.cleared).length} tables`);
+      renderSettings(document.getElementById('view-container'));
+    } catch (err) {
+      toast.error(err.message);
     }
   });
   document.getElementById('reset-settings')?.addEventListener('click', async () => {
-    const confirmed = await confirm('Reset all settings to defaults?');
-    if (confirmed) {
-      try {
-        await api.saveSettings({});
-        toast.success('Settings reset');
-        renderSettings(document.getElementById('view-container'));
-      } catch (err) {
-        toast.error(err.message);
-      }
+    const confirmed = await Modal.confirm('Reset all settings to defaults?', { title: 'Reset Settings', variant: 'danger' });
+    if (!confirmed) return;
+    try {
+      await api.resetSettings();
+      toast.success('Settings reset');
+      renderSettings(document.getElementById('view-container'));
+    } catch (err) {
+      toast.error(err.message);
     }
   });
 }
 
 function openProviderForm(provider = null) {
   const isEdit = !!provider;
-  const types = ['openai', 'anthropic', 'ollama', 'lmstudio', 'custom'];
-  // This would open a modal - simplified for now
-  alert(isEdit ? `Edit ${provider.name}` : 'Add Provider - would open modal');
+  Modal.open(`
+    <form id="provider-form" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name *</label>
+        <input type="text" name="name" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${provider?.name || ''}" placeholder="My Ollama">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Type *</label>
+        <select name="type" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          <option value="ollama" ${provider?.type === 'ollama' ? 'selected' : ''}>Ollama (Local)</option>
+          <option value="lmstudio" ${provider?.type === 'lmstudio' ? 'selected' : ''}>LM Studio (Local)</option>
+          <option value="openai" ${provider?.type === 'openai' ? 'selected' : ''}>OpenAI</option>
+          <option value="anthropic" ${provider?.type === 'anthropic' ? 'selected' : ''}>Anthropic</option>
+          <option value="custom" ${provider?.type === 'custom' ? 'selected' : ''}>Custom</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Base URL</label>
+        <input type="text" name="base_url" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${provider?.baseUrl || ''}" placeholder="http://localhost:11434">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">API Key</label>
+        <input type="password" name="api_key" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="${isEdit ? 'Leave blank to keep the current key' : 'Required for cloud providers'}">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Model</label>
+        <input type="text" name="model" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${provider?.model || ''}" placeholder="llama3.2:3b or auto">
+      </div>
+      <div class="flex items-center gap-2">
+        <input type="checkbox" name="is_default" id="is_default" class="w-4 h-4 text-primary-600 border-slate-300 rounded focus:ring-primary-500" ${provider?.isDefault ? 'checked' : ''}>
+        <label for="is_default" class="text-sm text-slate-700 dark:text-slate-300">Set as default</label>
+      </div>
+      <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+        <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">${isEdit ? 'Save Changes' : 'Add Provider'}</button>
+      </div>
+    </form>
+  `, { title: isEdit ? 'Edit Provider' : 'Add AI Provider', size: 'md' });
+
+  setTimeout(() => {
+    const form = document.getElementById('provider-form');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const data = {
+        name: fd.get('name'),
+        type: fd.get('type'),
+        base_url: fd.get('base_url'),
+        api_key: fd.get('api_key') || undefined,
+        model: fd.get('model'),
+        is_default: fd.get('is_default') === 'on',
+      };
+      try {
+        if (isEdit) {
+          await api.updateProvider(provider.id, data);
+          toast.success('Provider updated');
+        } else {
+          await api.createProvider(data);
+          toast.success('Provider added');
+        }
+        Modal.open('');
+        renderSettings(document.getElementById('view-container'));
+      } catch (err) {
+        toast.error(err.message);
+      }
+    });
+  }, 0);
 }
 
 function providerRow(p) {
@@ -397,9 +490,13 @@ function pluginRow(p) {
   `;
 }
 
-function confirm(message, options = {}) {
-  return new Promise(resolve => {
-    if (window.confirm(message)) resolve(true);
-    else resolve(false);
-  });
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

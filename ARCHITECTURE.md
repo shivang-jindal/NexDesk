@@ -108,8 +108,16 @@ NexDesk is a **local-first personal productivity OS** built as a modular Node.js
 | `GET/POST /api/tools/execute` | Direct tool execution |
 | `GET/POST /api/search` | Global semantic + keyword search |
 | `GET/POST /api/sustainability` | Carbon/energy logging |
+| `PATCH/DELETE /api/sustainability/:date` | Update or delete a daily entry |
 | `GET/POST /api/vault` | Developer secrets |
-| `GET/POST /api/backups` | Backup records |
+| `GET/POST/DELETE /api/backups` | Real backup files (SQLite/JSON/Markdown) |
+| `GET /api/backups/:id/download` | Download a backup file |
+| `GET/POST /api/backups/schedule` | Automated backup schedule |
+| `POST /api/backups/prune` | Delete backups older than retention |
+| `GET /api/data/export` | Full JSON workspace export |
+| `POST /api/data/export/encrypted` | AES-256-GCM encrypted export |
+| `POST /api/data/import` | Merge/replace import (plain or encrypted) |
+| `POST /api/data/clear` | Guarded workspace reset |
 
 ### 7. Frontend (`public/`)
 - **ES Modules** — No bundler needed, runs in modern browsers

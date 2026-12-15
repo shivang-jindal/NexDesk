@@ -9,9 +9,10 @@ A local-first, modular office workstation that combines development tools, acade
 - **Notes** — Rich text, tagging, project linking, full-text + semantic search
 - **Calendar** — Monthly view, upcoming events list, all-day events, color coding
 - **Search** — Global semantic + keyword search across notes, tasks, projects
-- **Sustainability** — Carbon footprint & energy logging with 30/90-day trends
+- **Sustainability** — Carbon footprint & energy logging with 30/90-day trends, an inline SVG trend chart, and editable/deletable daily entries
 - **Developer Vault** — Encrypted storage for SSH keys, API tokens, certificates, passwords
-- **Backups** — SQLite dumps, JSON exports, Markdown exports, automated scheduling
+- **Backups** — Real SQLite snapshots, JSON exports and Markdown exports written to disk, with download/delete, retention pruning and an automated schedule
+- **Data portability** — Full JSON export/import, AES-256-GCM encrypted exports, and a guarded workspace reset
 
 ### AI Assistant (Rhode)
 - **Multi-provider** — OpenAI, Anthropic, Ollama (local), LM Studio (local), custom endpoints
@@ -62,6 +63,9 @@ NexDesk/
 │   ├── ai-gateway.js    # Multi-provider AI abstraction
 │   ├── embeddings.js    # Local ONNX embeddings (RAG)
 │   ├── rhode.js         # Rhode AI assistant
+│   ├── backup-core.js   # Backup/export/retention logic (injectable DB)
+│   ├── backups.js       # App-wired backup service + scheduler
+│   ├── data-portability-core.js # Export/import/encrypted/reset logic
 │   └── tools.js         # Plugin tool registry
 ├── plugins/
 │   ├── core-tools/      # Built-in: projects, tasks, notes, calendar, vault, etc.
@@ -78,7 +82,12 @@ NexDesk/
 ├── scripts/
 │   └── download-model.mjs  # Download embedding model
 ├── test/
-│   └── run.mjs          # Unit tests
+│   ├── basic.test.js         # Database + utility unit tests
+│   ├── integration.test.js   # Schema-level integration tests
+│   ├── backup.test.js       # Backup/export/retention/schedule tests
+│   ├── data-portability.test.js # Export/import/encryption/reset tests
+│   ├── chart-utils.test.js   # Sustainability chart math tests
+│   └── run.mjs              # Legacy standalone inline runner
 ├── data/                # SQLite database (created at runtime)
 └── package.json
 ```
@@ -132,6 +141,20 @@ Settings are stored in the database and editable via Settings view:
 - AI providers (API keys, base URLs, models)
 - Plugin enable/disable
 - Backup schedule & retention
+
+Environment variables (optional):
+- `PORT` — HTTP port (default `3456`)
+- `NEXDESK_DB_PATH` — SQLite database file (default `data/nexdesk.db`)
+- `NEXDESK_BACKUP_DIR` — where backup files are written (default `data/backups`)
+
+## 🧪 Testing
+
+```bash
+npm test            # node --test test/*.test.js
+node test/run.mjs   # legacy standalone inline runner
+```
+
+The npm script previously pointed at `test/` as a module path, which fails on Node 24; it now passes a glob to the built-in test runner. Test databases are created per process under `data/` and removed afterwards.
 
 ## 📦 Tech Stack
 

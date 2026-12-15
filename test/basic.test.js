@@ -2,16 +2,25 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { DatabaseSync } from 'node:sqlite';
+import { unlinkSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data', 'nexdesk-test.db');
+// Per-process file so parallel test files never share state, even after a crashed run.
+const DB_PATH = path.join(__dirname, '..', 'data', `nexdesk-test-${process.pid}.db`);
+
+function removeTestDb() {
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (existsSync(DB_PATH + suffix)) unlinkSync(DB_PATH + suffix);
+  }
+}
 
 describe('Database', () => {
   let db;
 
   before(() => {
+    removeTestDb();
     db = new DatabaseSync(DB_PATH);
     db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
     // Create minimal schema for tests
@@ -25,9 +34,7 @@ describe('Database', () => {
 
   after(() => {
     db.close();
-    // Clean up test DB
-    const fs = require('node:fs');
-    if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
+    removeTestDb();
   });
 
   it('should insert and query rows', () => {

@@ -2,12 +2,14 @@
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
+import { buildChartSeries, barLayout } from './chart-utils.js';
 
 const toast = new Toast();
+let rangeDays = 30;
 
 export async function renderSustainability(container) {
   try {
-    const logs = await api.getSustainability(90);
+    const logs = await api.getSustainability(rangeDays);
 
     container.innerHTML = `
       <div class="space-y-6">
@@ -27,26 +29,17 @@ export async function renderSustainability(container) {
           ${summaryCards(logs)}
         </div>
 
-        <!-- Chart Area (placeholder) -->
-        <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
-          <h3 class="font-semibold text-slate-900 dark:text-white mb-4">Carbon Footprint Trend (Last 30 Days)</h3>
-          <div class="h-64 bg-slate-50 dark:bg-slate-700/50 rounded-lg flex items-center justify-center">
-            <div class="text-center text-slate-500 dark:text-slate-400">
-              <svg class="w-12 h-12 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
-              <p>Chart visualization coming soon</p>
-              <p class="text-sm mt-1">Connect a charting library (Chart.js, Recharts, etc.)</p>
-            </div>
-          </div>
-        </div>
+        <!-- Carbon trend -->
+        ${chartHTML(logs)}
 
         <!-- Logs List -->
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
           <div class="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
             <h3 class="font-semibold text-slate-900 dark:text-white">Recent Entries</h3>
             <select id="log-range" class="px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
-              <option value="7">Last 7 days</option>
-              <option value="30" selected>Last 30 days</option>
-              <option value="90">Last 90 days</option>
+              <option value="7" ${rangeDays === 7 ? 'selected' : ''}>Last 7 days</option>
+              <option value="30" ${rangeDays === 30 ? 'selected' : ''}>Last 30 days</option>
+              <option value="90" ${rangeDays === 90 ? 'selected' : ''}>Last 90 days</option>
             </select>
           </div>
           <div class="divide-y divide-slate-200 dark:divide-slate-700" id="logs-list">
@@ -64,16 +57,38 @@ export async function renderSustainability(container) {
   }
 }
 
+function chartHTML(logs) {
+  const series = buildChartSeries(logs, rangeDays);
+  const { max, bars } = barLayout(series);
+  const hasData = series.some(s => s.carbon > 0 || s.energy > 0);
+  return `
+    <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold text-slate-900 dark:text-white">Carbon Footprint Trend (Last ${rangeDays} Days)</h3>
+        <span class="text-xs text-slate-500 dark:text-slate-400">Peak ${max.toFixed(1)} kg/day</span>
+      </div>
+      ${hasData ? `
+        <svg viewBox="0 0 720 200" role="img" aria-label="Daily carbon footprint for the last ${rangeDays} days" class="w-full h-56">
+          ${bars.map(b => `<rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.width.toFixed(1)}" height="${Math.max(0, b.height).toFixed(1)}" rx="1.5" class="fill-red-400 dark:fill-red-500"><title>${b.date}: ${b.carbon.toFixed(2)} kg CO₂ · ${b.energy.toFixed(2)} kWh</title></rect>`).join('')}
+          <line x1="16" y1="184" x2="704" y2="184" class="stroke-slate-300 dark:stroke-slate-600" stroke-width="1"/>
+        </svg>
+        <div class="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <span>${series[0].date}</span><span>${series[series.length - 1].date}</span>
+        </div>
+      ` : `<div class="h-48 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">No carbon or energy logged in this range yet.</div>`}
+    </div>
+  `;
+}
+
 function summaryCards(logs) {
-  const last30 = logs.filter(l => new Date(l.date) >= new Date(Date.now() - 30 * 86400000));
-  const totalCarbon = last30.reduce((a, b) => a + (b.carbon_footprint || 0), 0);
-  const totalEnergy = last30.reduce((a, b) => a + (b.energy_kwh || 0), 0);
-  const avgCarbon = last30.length ? (totalCarbon / last30.length).toFixed(2) : 0;
-  const daysLogged = last30.length;
+  const totalCarbon = logs.reduce((a, b) => a + (b.carbon_footprint || 0), 0);
+  const totalEnergy = logs.reduce((a, b) => a + (b.energy_kwh || 0), 0);
+  const avgCarbon = logs.length ? (totalCarbon / logs.length).toFixed(2) : 0;
+  const daysLogged = logs.length;
 
   return [
-    { label: 'Total CO₂ (30d)', value: `${totalCarbon.toFixed(1)} kg`, icon: 'cloud', color: 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' },
-    { label: 'Total Energy (30d)', value: `${totalEnergy.toFixed(1)} kWh`, icon: 'bolt', color: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400' },
+    { label: `Total CO₂ (${rangeDays}d)`, value: `${totalCarbon.toFixed(1)} kg`, icon: 'cloud', color: 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400' },
+    { label: `Total Energy (${rangeDays}d)`, value: `${totalEnergy.toFixed(1)} kWh`, icon: 'bolt', color: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400' },
     { label: 'Daily Avg CO₂', value: `${avgCarbon} kg`, icon: 'chart', color: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400' },
     { label: 'Days Logged', value: `${daysLogged}`, icon: 'calendar', color: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400' },
   ].map(c => `
@@ -116,6 +131,9 @@ function logEntry(l) {
       <div class="flex items-center gap-4 text-sm">
         <span class="text-slate-600 dark:text-slate-400"><strong>${l.carbon_footprint || 0} kg</strong> CO₂</span>
         <span class="text-slate-600 dark:text-slate-400"><strong>${l.energy_kwh || 0} kWh</strong> energy</span>
+        <button class="edit-log p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500" data-date="${l.date}" aria-label="Edit entry">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+        </button>
         <button class="delete-log p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-red-500" data-date="${l.date}" aria-label="Delete">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
         </button>
@@ -128,6 +146,7 @@ function bindEvents(logs) {
   const newBtn = document.getElementById('new-log-btn');
   const rangeSelect = document.getElementById('log-range');
   const list = document.getElementById('logs-list');
+  const rerender = () => renderSustainability(document.getElementById('view-container'));
 
   const openForm = (log = null) => {
     const isEdit = !!log;
@@ -145,16 +164,19 @@ function bindEvents(logs) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const data = {
-          date: form.date.value,
           carbon_footprint: +form.carbon_footprint.value || 0,
           energy_kwh: +form.energy_kwh.value || 0,
           notes: form.notes.value.trim(),
         };
         try {
-          await api.logSustainability(data);
+          if (isEdit) {
+            await api.updateSustainability(log.date, data);
+          } else {
+            await api.logSustainability({ ...data, date: form.date.value });
+          }
           toast.success(isEdit ? 'Entry updated' : 'Entry logged');
           Modal.open('');
-          renderSustainability(document.getElementById('view-container'));
+          rerender();
         } catch (err) {
           toast.error(err.message);
         }
@@ -164,31 +186,32 @@ function bindEvents(logs) {
 
   newBtn?.addEventListener('click', () => openForm());
 
-  rangeSelect?.addEventListener('change', async () => {
-    const days = +rangeSelect.value;
-    const newLogs = await api.getSustainability(days);
-    list.innerHTML = newLogs.length ? newLogs.map(logEntry).join('') : '<div class="p-8 text-center text-slate-500 dark:text-slate-400">No entries in this range</div>';
-    bindDeleteButtons(newLogs);
+  rangeSelect?.addEventListener('change', () => {
+    rangeDays = +rangeSelect.value;
+    rerender();
   });
 
-  function bindDeleteButtons(currentLogs) {
-    list?.querySelectorAll('.delete-log').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const date = btn.dataset.date;
-        const confirmed = await Modal.confirm('Delete this entry?', { title: 'Delete Entry', variant: 'danger' });
-        if (confirmed) {
-          try {
-            // We'd need a delete API endpoint; for now just show info
-            toast.info('Delete not yet implemented - would remove entry for ' + date);
-          } catch (err) {
-            toast.error(err.message);
-          }
-        }
-      });
+  list?.querySelectorAll('.edit-log').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const log = logs.find(l => l.date === btn.dataset.date);
+      if (log) openForm(log);
     });
-  }
+  });
 
-  bindDeleteButtons(logs);
+  list?.querySelectorAll('.delete-log').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const date = btn.dataset.date;
+      const confirmed = await Modal.confirm(`Delete the sustainability entry for ${date}?`, { title: 'Delete Entry', variant: 'danger' });
+      if (!confirmed) return;
+      try {
+        await api.deleteSustainability(date);
+        toast.success('Entry deleted');
+        rerender();
+      } catch (err) {
+        toast.error(err.message);
+      }
+    });
+  });
 }
 
 function logFormHTML(log) {
@@ -197,7 +220,7 @@ function logFormHTML(log) {
     <form id="log-form" class="space-y-4">
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Date *</label>
-        <input type="date" name="date" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${log?.date || new Date().toISOString().split('T')[0]}">
+        <input type="date" name="date" required ${log ? 'readonly' : ''} class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none ${log ? 'opacity-70' : ''}" value="${log?.date || new Date().toISOString().split('T')[0]}">
       </div>
       <div class="grid grid-cols-2 gap-4">
         <div>

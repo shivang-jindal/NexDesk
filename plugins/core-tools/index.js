@@ -1,5 +1,6 @@
 // plugins/core-tools/index.js — Built-in core tool implementations
 import db from '../../server/db.js';
+import backups from '../../server/backups.js';
 
 const tools = [
   // Project tools
@@ -330,36 +331,30 @@ const tools = [
     description: 'Get sustainability logs for a range',
     schema: { type: 'object', properties: { days: { type: 'integer', default: 30 } } },
     handler: async ({ days = 30 }) => {
-      const cutoff = Date.now() - days * 86400000;
-      return db.prepare('SELECT * FROM sustainability_log WHERE created_at >= ? ORDER BY date').all(cutoff);
+      const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      return db.prepare('SELECT * FROM sustainability_log WHERE date >= ? ORDER BY date').all(cutoff);
     },
   },
 
   // Backup tools
   {
     name: 'create_backup',
-    description: 'Record a backup entry',
+    description: 'Create a real backup file (SQLite snapshot, JSON export, or Markdown export)',
     schema: {
       type: 'object',
       properties: {
         name: { type: 'string' },
-        path: { type: 'string' },
-        size: { type: 'integer' },
+        type: { type: 'string', enum: ['sqlite', 'json', 'markdown'], default: 'sqlite' },
         tables: { type: 'string', default: 'all' },
       },
-      required: ['name', 'path'],
     },
-    handler: async ({ name, path, size, tables }) => {
-      const r = db.prepare('INSERT INTO backups (name, path, size, tables) VALUES (?,?,?,?)')
-        .run(name, path, size || 0, tables || 'all');
-      return { id: r.lastInsertRowid, name, path, size, tables };
-    },
+    handler: async ({ name, type = 'sqlite', tables = 'all' }) => backups.createBackup({ name, type, tables }),
   },
   {
     name: 'list_backups',
     description: 'List backups',
     schema: { type: 'object', properties: {} },
-    handler: async () => db.prepare('SELECT * FROM backups ORDER BY created_at DESC').all(),
+    handler: async () => backups.listBackups(),
   },
 
   // Developer Vault tools

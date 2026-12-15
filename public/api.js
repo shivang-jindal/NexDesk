@@ -118,10 +118,31 @@ export const api = {
   // Sustainability
   getSustainability: (days = 30) => request(`/sustainability?days=${days}`),
   logSustainability: (d) => request('/sustainability', { method: 'POST', body: d }),
+  updateSustainability: (date, d) => request(`/sustainability/${encodeURIComponent(date)}`, { method: 'PATCH', body: d }),
+  deleteSustainability: (date) => request(`/sustainability/${encodeURIComponent(date)}`, { method: 'DELETE' }),
 
   // Backups
   getBackups: () => request('/backups'),
   createBackup: (b) => request('/backups', { method: 'POST', body: b }),
+  deleteBackup: (id) => request(`/backups/${id}`, { method: 'DELETE' }),
+  downloadBackup: async (id) => {
+    const res = await fetch(`${BASE}/backups/${id}/download`, { headers: getHeaders(), credentials: 'include' });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    return res.blob();
+  },
+  getBackupSchedule: () => request('/backups/schedule'),
+  saveBackupSchedule: (s) => request('/backups/schedule', { method: 'POST', body: s }),
+  pruneBackups: (retentionDays) => request('/backups/prune', { method: 'POST', body: { retentionDays } }),
+
+  // Data portability
+  exportData: (tables = 'all') => request(`/data/export?tables=${encodeURIComponent(tables)}`),
+  exportDataEncrypted: (password, tables = 'all') => request('/data/export/encrypted', { method: 'POST', body: { password, tables } }),
+  importData: (payload, mode = 'merge', password) => request('/data/import', { method: 'POST', body: { payload, mode, password } }),
+  clearAllData: (confirm) => request('/data/clear', { method: 'POST', body: { confirm } }),
+  resetSettings: () => request('/settings/reset', { method: 'POST' }),
 
   // Vault (with encryption support)
   getVault: () => request('/vault'),

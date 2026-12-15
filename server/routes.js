@@ -14,6 +14,9 @@ import memorySystem, { MEMORY_TYPES, IMPORTANCE } from './memory.js';
 import dashboardManager, { WIDGET_TYPES, LAYOUT_PRESETS } from './dashboards.js';
 import nlQuery, { QUERY_TYPES, SCHEMA_CONTEXT } from './nl-query.js';
 import agentSystem, { AGENT_TYPES } from './agents.js';
+import backups, { BACKUP_TYPES } from './backups.js';
+import dataPortability from './data-portability.js';
+import { existsSync } from 'node:fs';
 
 // Session duration: 30 days
 const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000;
@@ -370,27 +373,115 @@ export function registerRoutes(app) {
 
   // ---- Sustainability ----
   app.get('/api/sustainability', optionalAuth, (req, res) => {
-    const { days = 30 } = req.query;
-    const cutoff = Date.now() - days * 86400000;
-    const rows = db.prepare('SELECT * FROM sustainability_log WHERE created_at >= ? ORDER BY date').all(cutoff);
+    const requested = Number(req.query.days);
+    const days = Number.isFinite(requested) && requested > 0 ? Math.min(requested, 3650) : 30;
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const rows = db.prepare('SELECT * FROM sustainability_log WHERE date >= ? ORDER BY date').all(cutoff);
     res.json(rows);
   });
   app.post('/api/sustainability', optionalAuth, (req, res) => {
     const { date, carbon_footprint, energy_kwh, notes } = req.body;
+    if (!date) return res.status(400).json({ error: 'date is required (YYYY-MM-DD)' });
     db.prepare('INSERT OR REPLACE INTO sustainability_log (date, carbon_footprint, energy_kwh, notes) VALUES (?,?,?,?)')
       .run(date, carbon_footprint || 0, energy_kwh || 0, notes || '');
+    res.json({ ok: true });
+  });
+  app.patch('/api/sustainability/:date', optionalAuth, (req, res) => {
+    const { carbon_footprint, energy_kwh, notes } = req.body;
+    const result = db.prepare('UPDATE sustainability_log SET carbon_footprint = COALESCE(?, carbon_footprint), energy_kwh = COALESCE(?, energy_kwh), notes = COALESCE(?, notes) WHERE date = ?')
+      .run(carbon_footprint ?? null, energy_kwh ?? null, notes ?? null, req.params.date);
+    if (!result.changes) return res.status(404).json({ error: 'No entry for that date' });
+    res.json({ ok: true });
+  });
+  app.delete('/api/sustainability/:date', optionalAuth, (req, res) => {
+    const result = db.prepare('DELETE FROM sustainability_log WHERE date = ?').run(req.params.date);
+    if (!result.changes) return res.status(404).json({ error: 'No entry for that date' });
     res.json({ ok: true });
   });
 
   // ---- Backups ----
   app.get('/api/backups', optionalAuth, (_, res) => {
-    res.json(db.prepare('SELECT * FROM backups ORDER BY created_at DESC').all());
+    res.json(backups.listBackups());
   });
   app.post('/api/backups', optionalAuth, (req, res) => {
-    const { name, path, size, tables } = req.body;
-    const r = db.prepare('INSERT INTO backups (name, path, size, tables) VALUES (?,?,?,?)')
-      .run(name, path, size || 0, tables || 'all');
-    res.json({ id: r.lastInsertRowid });
+    try {
+      const { name, type = 'sqlite', tables = 'all' } = req.body;
+      if (!BACKUP_TYPES.includes(type)) return res.status(400).json({ error: `type must be one of ${BACKUP_TYPES.join(', ')}` });
+      res.json(backups.createBackup({ name, type, tables }));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.get('/api/backups/schedule', optionalAuth, (_, res) => {
+    res.json(backups.getSchedule());
+  });
+  app.post('/api/backups/schedule', optionalAuth, (req, res) => {
+    try {
+      res.json(backups.setSchedule(req.body));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.post('/api/backups/prune', optionalAuth, (req, res) => {
+    try {
+      const retentionDays = req.body.retentionDays ?? backups.getSchedule().retentionDays;
+      res.json(backups.pruneBackups(retentionDays));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.get('/api/backups/:id/download', optionalAuth, (req, res) => {
+    const record = backups.getBackup(Number(req.params.id));
+    if (!record) return res.status(404).json({ error: 'Backup not found' });
+    if (!existsSync(record.path)) return res.status(404).json({ error: 'Backup file is missing from disk' });
+    res.download(record.path, record.path.split(/[\\/]/).pop());
+  });
+  app.delete('/api/backups/:id', optionalAuth, (req, res) => {
+    const result = backups.deleteBackup(Number(req.params.id));
+    if (!result.ok) return res.status(404).json({ error: result.error });
+    res.json(result);
+  });
+
+  // ---- Data portability (export / import / encrypted export / reset) ----
+  app.get('/api/data/export', optionalAuth, (req, res) => {
+    try {
+      res.json(dataPortability.exportAll(req.query.tables || 'all'));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.post('/api/data/export/encrypted', optionalAuth, (req, res) => {
+    try {
+      const { password, tables = 'all' } = req.body;
+      if (!password) return res.status(400).json({ error: 'password is required' });
+      res.json({ format: 'nexdesk-encrypted-export', version: 1, encrypted: dataPortability.exportEncrypted(password, tables) });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.post('/api/data/import', optionalAuth, (req, res) => {
+    try {
+      const { payload, mode = 'merge', password } = req.body;
+      if (!payload) return res.status(400).json({ error: 'payload is required' });
+      const result = typeof payload === 'string'
+        ? dataPortability.importEncrypted(payload, password, { mode })
+        : dataPortability.importAll(payload, { mode });
+      res.json(result);
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.post('/api/data/clear', optionalAuth, (req, res) => {
+    if (req.body.confirm !== 'DELETE') return res.status(400).json({ error: 'Send { confirm: "DELETE" } to clear workspace data' });
+    try {
+      res.json(dataPortability.clearAll());
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.post('/api/settings/reset', optionalAuth, (_, res) => {
+    db.prepare('DELETE FROM settings').run();
+    res.json({ ok: true });
   });
 
   // ---- Developer Vault (with encryption) ----

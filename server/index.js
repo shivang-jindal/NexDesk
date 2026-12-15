@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerRoutes } from './routes.js';
 import tools from './tools.js';
+import backups from './backups.js';
+import { DB_PATH } from './db.js';
 import { createWSServer } from './ws-server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -39,7 +41,7 @@ global.NexusWS = wsServer;
 
 httpServer.listen(PORT, () => {
   console.log(`\n🚀 NexDesk running at http://localhost:${PORT}`);
-  console.log(`📁 Data: ${path.join(__dirname, '..', 'data')}`);
+  console.log(`📁 Data: ${DB_PATH}`);
   console.log(`🔌 Plugins: ${path.join(__dirname, '..', 'plugins')}`);
   console.log(`🧠 Models: ${path.join(__dirname, '..', 'models')}`);
   console.log(`🔌 WebSocket: ws://localhost:${PORT}/ws`);
@@ -48,6 +50,9 @@ httpServer.listen(PORT, () => {
 
 // Initialize tools/plugins on startup
 tools.loadAll().catch(console.error);
+
+// Automatic backups according to the saved schedule (hourly check, no-op when disabled)
+backups.startScheduler();
 
 // Graceful shutdown
 process.on('SIGINT', () => {

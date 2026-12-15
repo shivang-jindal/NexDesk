@@ -7,7 +7,10 @@ const toast = new Toast();
 
 export async function renderBackups(container) {
   try {
-    const backups = await api.getBackups();
+    const [backups, schedule] = await Promise.all([
+      api.getBackups(),
+      api.getBackupSchedule().catch(() => ({ frequency: 'disabled', retentionDays: 30, lastRunAt: null })),
+    ]);
 
     container.innerHTML = `
       <div class="space-y-6">
@@ -68,30 +71,36 @@ export async function renderBackups(container) {
 
         <!-- Auto-backup Settings -->
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
-          <h3 class="font-semibold text-slate-900 dark:text-white mb-4">Automated Backup Schedule</h3>
-          <div class="grid gap-4 sm:grid-cols-3">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-slate-900 dark:text-white">Automated Backup Schedule</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Last run: ${schedule.lastRunAt ? formatDate(Math.floor(schedule.lastRunAt / 1000)) : 'Never'}</p>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-4">
             <div>
               <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Frequency</label>
               <select id="backup-frequency" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
-                <option value="disabled">Disabled</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
+                <option value="disabled" ${schedule.frequency === 'disabled' ? 'selected' : ''}>Disabled</option>
+                <option value="daily" ${schedule.frequency === 'daily' ? 'selected' : ''}>Daily</option>
+                <option value="weekly" ${schedule.frequency === 'weekly' ? 'selected' : ''}>Weekly</option>
+                <option value="monthly" ${schedule.frequency === 'monthly' ? 'selected' : ''}>Monthly</option>
               </select>
             </div>
             <div>
               <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Retention (days)</label>
-              <input type="number" id="backup-retention" min="1" max="365" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="30">
+              <input type="number" id="backup-retention" min="1" max="3650" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${schedule.retentionDays}">
             </div>
             <div class="flex items-end">
               <button id="save-backup-schedule" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium text-sm">Save Schedule</button>
+            </div>
+            <div class="flex items-end">
+              <button id="prune-backups" class="px-4 py-2 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-900 dark:text-white rounded-lg font-medium text-sm" title="Delete backups older than the retention period">Prune Old Backups</button>
             </div>
           </div>
         </div>
       </div>
     `;
 
-    bindEvents(backups);
+    bindEvents();
 
   } catch (err) {
     console.error('Backups error:', err);
@@ -100,6 +109,8 @@ export async function renderBackups(container) {
 }
 
 function backupRow(b) {
+  const file = (b.path || '').split(/[\\/]/).pop() || 'unknown';
+  const type = file.endsWith('.db') ? 'SQLite' : file.endsWith('.json') ? 'JSON' : file.endsWith('.md') ? 'Markdown' : 'Backup';
   return `
     <div class="p-4 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between gap-4">
       <div class="flex items-center gap-4">
@@ -107,16 +118,32 @@ function backupRow(b) {
           <svg class="w-5 h-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
         </div>
         <div>
-          <p class="font-medium text-slate-900 dark:text-white">${b.name}</p>
-          <p class="text-sm text-slate-500 dark:text-slate-400">${b.tables} • ${formatSize(b.size)} • ${formatDate(b.created_at)}</p>
+          <p class="font-medium text-slate-900 dark:text-white">${escapeHtml(b.name)}</p>
+          <p class="text-sm text-slate-500 dark:text-slate-400">${type} • ${escapeHtml(b.tables || 'all')} • ${formatSize(b.size)} • ${formatDate(b.created_at)}</p>
+          <p class="text-xs text-slate-400 dark:text-slate-500 font-mono">${escapeHtml(file)}</p>
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button class="download-backup px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${b.id}">Download</button>
+        <button class="download-backup px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${b.id}" data-filename="${escapeHtml(file)}">Download</button>
         <button class="delete-backup px-3 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg" data-id="${b.id}">Delete</button>
       </div>
     </div>
   `;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function formatSize(bytes) {
@@ -133,14 +160,19 @@ function formatDate(ts) {
   return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function bindEvents(backups) {
-  const createBtn = document.getElementById('create-backup-btn');
-  const exportAllBtn = document.getElementById('export-all-btn');
-  const sqlBtn = document.getElementById('backup-sql');
-  const jsonBtn = document.getElementById('backup-json');
-  const mdBtn = document.getElementById('backup-md');
-  const saveScheduleBtn = document.getElementById('save-backup-schedule');
-  const list = document.getElementById('backups-list');
+function bindEvents() {
+  const rerender = () => renderBackups(document.getElementById('view-container'));
+
+  const create = async (type, label) => {
+    try {
+      toast.info(`Creating ${label} backup...`);
+      const record = await api.createBackup({ type });
+      toast.success(`Backup created: ${record.name}`);
+      rerender();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
 
   const openForm = () => {
     Modal.open(backupFormHTML(), { title: 'Create Backup', size: 'md' });
@@ -149,17 +181,15 @@ function bindEvents(backups) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const data = {
-          name: form.name.value.trim() || `Backup ${new Date().toLocaleString()}`,
-          path: form.path.value.trim(),
-          size: 0,
-          tables: form.tables.value || 'all',
+          name: form.name.value.trim(),
+          type: form.type.value,
+          tables: form.tables.value,
         };
-        if (!data.path) return toast.error('Path is required');
         try {
-          await api.createBackup(data);
-          toast.success('Backup recorded');
+          const record = await api.createBackup(data);
+          toast.success(`Backup created: ${record.name}`);
           Modal.open('');
-          renderBackups(document.getElementById('view-container'));
+          rerender();
         } catch (err) {
           toast.error(err.message);
         }
@@ -167,46 +197,62 @@ function bindEvents(backups) {
     }, 0);
   };
 
-  createBtn?.addEventListener('click', openForm);
+  document.getElementById('create-backup-btn')?.addEventListener('click', openForm);
+  document.getElementById('export-all-btn')?.addEventListener('click', () => create('json', 'JSON'));
+  document.getElementById('backup-sql')?.addEventListener('click', () => create('sqlite', 'SQLite'));
+  document.getElementById('backup-json')?.addEventListener('click', () => create('json', 'JSON'));
+  document.getElementById('backup-md')?.addEventListener('click', () => create('markdown', 'Markdown'));
 
-  const downloadAll = async (format) => {
+  document.getElementById('save-backup-schedule')?.addEventListener('click', async () => {
+    const frequency = document.getElementById('backup-frequency').value;
+    const retentionDays = +document.getElementById('backup-retention').value;
     try {
-      toast.info(`Preparing ${format.toUpperCase()} export...`);
-      // This would call a backend endpoint to generate the export
-      // For now, show info
-      setTimeout(() => {
-        toast.success(`${format.toUpperCase()} export would be generated and downloaded`);
-      }, 1000);
+      await api.saveBackupSchedule({ frequency, retentionDays });
+      toast.success('Backup schedule saved');
+      rerender();
     } catch (err) {
       toast.error(err.message);
     }
-  };
-
-  exportAllBtn?.addEventListener('click', () => downloadAll('json'));
-  sqlBtn?.addEventListener('click', () => downloadAll('sql'));
-  jsonBtn?.addEventListener('click', () => downloadAll('json'));
-  mdBtn?.addEventListener('click', () => downloadAll('markdown'));
-
-  saveScheduleBtn?.addEventListener('click', () => {
-    const freq = document.getElementById('backup-frequency').value;
-    const retention = document.getElementById('backup-retention').value;
-    toast.success(`Backup schedule saved: ${freq} with ${retention} day retention`);
   });
 
-  list?.querySelectorAll('.download-backup').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const id = +btn.dataset.id;
-      toast.info('Download would start for backup ' + id);
+  document.getElementById('prune-backups')?.addEventListener('click', async () => {
+    const retentionDays = +document.getElementById('backup-retention').value;
+    const confirmed = await Modal.confirm(`Delete backup files older than ${retentionDays} days? This cannot be undone.`, { title: 'Prune Backups', variant: 'danger' });
+    if (!confirmed) return;
+    try {
+      const result = await api.pruneBackups(retentionDays);
+      toast.success(`Removed ${result.removed} backup(s)`);
+      rerender();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  });
+
+  document.querySelectorAll('.download-backup').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const blob = await api.downloadBackup(+btn.dataset.id);
+        saveBlob(blob, btn.dataset.filename || 'nexdesk-backup');
+        toast.success('Download started');
+      } catch (err) {
+        toast.error(err.message);
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 
-  list?.querySelectorAll('.delete-backup').forEach(btn => {
+  document.querySelectorAll('.delete-backup').forEach(btn => {
     btn.addEventListener('click', async () => {
-      const id = +btn.dataset.id;
-      const confirmed = await Modal.confirm('Delete this backup record?', { title: 'Delete Backup', variant: 'danger' });
-      if (confirmed) {
-        toast.success('Backup record deleted (file not removed)');
-        renderBackups(document.getElementById('view-container'));
+      const confirmed = await Modal.confirm('Delete this backup? The file on disk is removed as well.', { title: 'Delete Backup', variant: 'danger' });
+      if (!confirmed) return;
+      try {
+        const result = await api.deleteBackup(+btn.dataset.id);
+        toast.success(result.fileRemoved ? 'Backup and file deleted' : 'Backup record deleted (file was outside the backup folder)');
+        rerender();
+      } catch (err) {
+        toast.error(err.message);
       }
     });
   });
@@ -220,17 +266,23 @@ function backupFormHTML() {
         <input type="text" name="name" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Auto-generated if empty">
       </div>
       <div>
-        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Storage Path *</label>
-        <input type="text" name="path" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="/backups/nexdesk-2024-01-15.db">
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Format</label>
+        <select name="type" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          <option value="sqlite">SQLite snapshot (.db) — complete database, restorable</option>
+          <option value="json">JSON export (.json) — structured data, importable</option>
+          <option value="markdown">Markdown export (.md) — human-readable notes &amp; docs</option>
+        </select>
       </div>
       <div>
-        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Tables</label>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Tables (JSON export only)</label>
         <select name="tables" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
           <option value="all">All tables</option>
           <option value="projects,tasks,notes">Core data only</option>
           <option value="chat_sessions,chat_messages">Chat history only</option>
+          <option value="developer_vault">Developer vault only</option>
         </select>
       </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">Files are written to the server's backup folder (data/backups by default).</p>
       <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
         <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
         <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">Create Backup</button>
