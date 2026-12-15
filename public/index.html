@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NexDesk — Your AI-Powered Personal OS</title>
+  <meta name="description" content="Your AI-powered personal operating system - local-first productivity workspace">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="NexDesk">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%232563eb' width='100' height='100' rx='20'/><path fill='white' d='M30 60 L50 20 L70 60 M30 60 L50 40 L70 60 M30 60 L50 20 L50 40 L50 60'/></svg>">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            primary: { 50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 800: '#1e40af', 900: '#1e3a8a', 950: '#172554' },
+          },
+          fontFamily: {
+            sans: ['ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'SF Mono', 'Menlo', 'Consolas', 'Liberation Mono', 'monospace'],
+          },
+        }
+      }
+    }
+  </script>
+  <style>
+    /* ── Design tokens ─────────────────────────────────────────────── */
+    :root {
+      --sidebar-w: 272px;
+      --header-h: 60px;
+      --nd-accent: #2563eb;
+      --nd-accent-soft: rgba(37, 99, 235, .10);
+      --nd-surface: #ffffff;
+      --nd-border: #e2e8f0;
+      --nd-muted: #64748b;
+      --nd-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --nd-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+    html.dark {
+      --nd-accent: #60a5fa;
+      --nd-accent-soft: rgba(96, 165, 250, .14);
+      --nd-surface: #0f172a;
+      --nd-border: #1e293b;
+      --nd-muted: #94a3b8;
+    }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      font-family: var(--nd-font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+    h1, h2, h3, h4 { letter-spacing: -0.015em; }
+    #view-container h2 { font-weight: 600; }
+    ::selection { background: var(--nd-accent-soft); }
+
+    /* ── Focus & interaction states ───────────────────────────────── */
+    :is(a, button, [role="button"], summary, .nav-item):focus-visible {
+      outline: 2px solid var(--nd-accent);
+      outline-offset: 2px;
+    }
+    :is(input, select, textarea):focus-visible { outline: none; }
+    button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"] {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+    button { -webkit-tap-highlight-color: transparent; }
+    input::placeholder, textarea::placeholder { color: #94a3b8; }
+    .dark input::placeholder, .dark textarea::placeholder { color: #64748b; }
+    input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--nd-accent); }
+    input[type="color"] { padding: 3px; background: #fff; }
+    .dark input[type="color"] { background: #1e293b; }
+    kbd {
+      font-family: var(--nd-font-mono);
+      font-size: 11px;
+      line-height: 1;
+      letter-spacing: .02em;
+    }
+    mark {
+      background: var(--nd-accent-soft);
+      color: inherit;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+
+    /* ── Scrollbars ───────────────────────────────────────────────── */
+    * { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+    .dark * { scrollbar-color: #334155 transparent; }
+    .scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    .dark .scrollbar-thin::-webkit-scrollbar-thumb { background: #334155; }
+
+    /* ── Navigation ───────────────────────────────────────────────── */
+    .nav-group + .nav-group { margin-top: 20px; }
+    .nav-section-label {
+      padding: 0 12px;
+      margin-bottom: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+    .dark .nav-section-label { color: #94a3b8; }
+    .nav-item {
+      position: relative;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .nav-item svg { flex-shrink: 0; opacity: .85; }
+    .nav-item.is-active {
+      background: var(--nd-accent-soft);
+      color: var(--nd-accent);
+      font-weight: 600;
+    }
+    .nav-item.is-active svg { opacity: 1; }
+    .nav-item.is-active:hover { background: var(--nd-accent-soft); }
+    .dark .nav-item.is-active:hover { background: var(--nd-accent-soft); }
+    .nav-item.is-active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 22%;
+      bottom: 22%;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: currentColor;
+    }
+
+    /* ── Header controls ──────────────────────────────────────────── */
+    .cmd-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 8px 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--nd-border);
+      background: var(--nd-surface);
+      color: var(--nd-muted);
+      font-size: 13px;
+      transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+    }
+    .cmd-trigger:hover { border-color: #cbd5e1; color: #475569; }
+    .dark .cmd-trigger:hover { border-color: #334155; color: #cbd5e1; }
+    .cmd-trigger kbd {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--nd-border);
+      background: #f8fafc;
+      color: #64748b;
+      font-size: 10.5px;
+    }
+    .dark .cmd-trigger kbd { background: #1e293b; color: #94a3b8; }
+
+    /* ── Cards & lists ───────────────────────────────────────────── */
+    .stat-card, .action-card, .project-card, .note-card {
+      transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+    }
+    @media (hover: hover) {
+      .action-card:hover, .project-card:hover, .note-card:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 8px 24px -12px rgba(15, 23, 42, .25);
+      }
+    }
+    .stat-card .stat-value { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+    /* ── Tables ───────────────────────────────────────────────────── */
+    #view-container thead th {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+    .dark #view-container thead th { color: #94a3b8; }
+    #view-container tbody tr { transition: background-color 120ms ease; }
+    #view-container tbody tr:hover { background: rgba(148, 163, 184, .08); }
+
+    /* ── Empty states ─────────────────────────────────────────────── */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 48px 24px;
+    }
+    .empty-state-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      margin-bottom: 16px;
+      border-radius: 12px;
+      background: #f1f5f9;
+      color: #64748b;
+    }
+    .dark .empty-state-icon { background: #1e293b; color: #94a3b8; }
+    .empty-state h3 { font-size: 15px; font-weight: 600; color: #0f172a; }
+    .dark .empty-state h3 { color: #f1f5f9; }
+    .empty-state p { max-width: 36ch; margin-top: 4px; font-size: 13px; line-height: 1.5; color: #64748b; }
+    .dark .empty-state p { color: #94a3b8; }
+
+    /* ── Loading skeletons ───────────────────────────────────────── */
+    .skeleton {
+      border-radius: 8px;
+      background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 37%, #e2e8f0 63%);
+      background-size: 400% 100%;
+      animation: skeleton-wave 1.4s ease infinite;
+    }
+    .dark .skeleton {
+      background: linear-gradient(90deg, #1e293b 25%, #273549 37%, #1e293b 63%);
+      background-size: 400% 100%;
+    }
+    @keyframes skeleton-wave { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+
+    /* ── Command palette ─────────────────────────────────────────── */
+    .cmd-palette { animation: slideDown 120ms ease-out; }
+    @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+    .cmd-item { transition: background-color 100ms ease, color 100ms ease; }
+    .cmd-item[aria-selected="true"] {
+      background: var(--nd-accent-soft);
+      color: var(--nd-accent);
+    }
+    .chat-bubble { animation: fadeIn 150ms ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .tool-badge { font-size: 10px; padding: 1px 6px; border-radius: 9999px; }
+    .vault-status-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; }
+    .vault-status-badge.unlocked { background: #dcfce7; color: #166534; }
+    .dark .vault-status-badge.unlocked { background: #14532d; color: #86efac; }
+    .vault-status-badge.locked { background: #fee2e2; color: #991b1b; }
+    .dark .vault-status-badge.locked { background: #7f1d1d; color: #fca5a5; }
+    .bg-grid { background-image: linear-gradient(to right, #e2e8f0 1px, transparent 1px), linear-gradient(to bottom, #e2e8f0 1px, transparent 1px); background-size: 24px 24px; }
+    .dark .bg-grid { background-image: linear-gradient(to right, #334155 1px, transparent 1px), linear-gradient(to bottom, #334155 1px, transparent 1px); }
+
+    /* ── Accessibility helpers ───────────────────────────────────── */
+    .skip-link {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 100;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      transform: translateY(-150%);
+      transition: transform 120ms ease;
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen" id="app">
+  <a href="#view-container" class="skip-link">Skip to main content</a>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-[var(--sidebar-w)] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col -translate-x-full lg:translate-x-0 transition-transform duration-200">
+    <div class="flex items-center justify-between h-[var(--header-h)] px-4 border-b border-slate-200 dark:border-slate-800 flex-shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-primary-600 flex items-center justify-center flex-shrink-0" aria-hidden="true">
+          <svg class="w-[18px] h-[18px] text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+        </div>
+        <span class="font-semibold text-[15px] tracking-tight truncate">NexDesk</span>
+      </div>
+      <button id="sidebar-close" class="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close sidebar">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <nav id="sidebar-nav" class="flex-1 overflow-y-auto scrollbar-thin px-3 py-4" aria-label="Main navigation">
+      <div class="nav-group">
+        <p class="nav-section-label">Workspace</p>
+        <div class="space-y-0.5">
+          <a href="#dashboard" data-view="dashboard" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+            Dashboard
+          </a>
+          <a href="#projects" data-view="projects" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            Projects
+          </a>
+          <a href="#tasks" data-view="tasks" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+            Tasks
+          </a>
+          <a href="#notes" data-view="notes" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>
+            Notes
+          </a>
+          <a href="#calendar" data-view="calendar" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            Calendar
+          </a>
+          <a href="#search" data-view="search" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            Search
+          </a>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <p class="nav-section-label">Intelligence</p>
+        <div class="space-y-0.5">
+          <a href="#chat" data-view="chat" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+            Rhode AI
+          </a>
+          <a href="#agents" data-view="agents" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+            Agents
+          </a>
+          <a href="#workflows" data-view="workflows" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+            Workflows
+          </a>
+          <a href="#nl-query" data-view="nl-query" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            NL Query
+          </a>
+          <a href="#palette" data-view="palette" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
+            Palette
+          </a>
+          <a href="#dashboards" data-view="dashboards" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+            Dashboards
+          </a>
+          <a href="#llm" data-view="llm" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+            Local LLM
+          </a>
+          <a href="#marketplace" data-view="marketplace" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            Marketplace
+          </a>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <p class="nav-section-label">Operations</p>
+        <div class="space-y-0.5">
+          <a href="#focus" data-view="focus" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            Focus
+          </a>
+          <a href="#sustainability" data-view="sustainability" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            Sustainability
+          </a>
+          <a href="#vault" data-view="vault" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            Vault
+          </a>
+          <a href="#backups" data-view="backups" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+            Backups
+          </a>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <p class="nav-section-label">System</p>
+        <div class="space-y-0.5">
+          <a href="#settings" data-view="settings" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[13.5px] font-medium">
+            <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            Settings
+          </a>
+        </div>
+      </div>
+    </nav>
+
+    <div class="p-3 border-t border-slate-200 dark:border-slate-800 flex-shrink-0">
+      <div class="flex items-center gap-3 px-2 py-1.5 rounded-lg">
+        <div class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center flex-shrink-0">
+          <svg class="w-4 h-4 text-slate-500 dark:text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="text-[13px] font-medium truncate" id="user-name">Alex</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Local workspace</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile sidebar overlay -->
+  <div id="sidebar-overlay" class="fixed inset-0 z-30 bg-slate-950/50 hidden lg:hidden" aria-hidden="true"></div>
+
+  <!-- Main content -->
+  <main class="flex-1 flex flex-col min-w-0 lg:ml-[var(--sidebar-w)]">
+    <!-- Top bar -->
+    <header class="h-[var(--header-h)] bg-white/85 dark:bg-slate-900/85 backdrop-blur-lg border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 px-4 lg:px-6 sticky top-0 z-20">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="sidebar-toggle" class="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Open menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <h1 class="text-[15px] sm:text-base font-semibold text-slate-900 dark:text-white truncate" id="view-title">Dashboard</h1>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- Command Palette Trigger -->
+        <button id="cmd-k-trigger" class="cmd-trigger" aria-label="Open command palette">
+          <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <span class="hidden md:inline">Search or jump to…</span>
+          <kbd><span id="cmd-key">Ctrl</span>&nbsp;K</kbd>
+        </button>
+        <!-- Theme toggle -->
+        <button id="theme-toggle" class="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200" aria-label="Toggle theme">
+          <svg class="w-[18px] h-[18px] hidden dark:block" id="icon-sun" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          <svg class="w-[18px] h-[18px] block dark:hidden" id="icon-moon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+        <!-- User menu -->
+        <div class="relative">
+          <button id="user-menu-btn" class="flex items-center gap-2 p-1 pr-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="User menu" aria-haspopup="menu">
+            <div class="w-7 h-7 rounded-full bg-primary-100 dark:bg-primary-900/50 flex items-center justify-center">
+              <svg class="w-4 h-4 text-primary-600 dark:text-primary-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+            </div>
+            <span class="hidden sm:block text-[13px] font-medium">Alex</span>
+            <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="user-menu" class="absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 py-1 hidden z-50" role="menu">
+            <a href="#settings" data-view="settings" class="block px-4 py-2 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700" role="menuitem">Settings</a>
+            <hr class="my-1 border-slate-200 dark:border-slate-700">
+            <button id="logout-btn" class="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-700" role="menuitem">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- View container -->
+    <div id="view-container" tabindex="-1" class="flex-1 overflow-auto p-4 lg:p-6 bg-slate-50 dark:bg-slate-950 focus:outline-none">
+      <!-- Views will be rendered here -->
+    </div>
+  </main>
+
+  <!-- Command Palette -->
+  <div id="cmd-palette" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" id="cmd-backdrop"></div>
+    <div class="absolute top-[12%] left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-xl bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 cmd-palette overflow-hidden">
+      <div class="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-slate-700">
+        <svg class="w-[18px] h-[18px] text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        <input type="text" id="cmd-input" placeholder="Type a command or search…" class="flex-1 min-w-0 bg-transparent text-[15px] text-slate-900 dark:text-white placeholder-slate-400 outline-none" autocomplete="off" spellcheck="false" aria-label="Command search">
+        <kbd class="px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded text-slate-500 hidden sm:inline-flex"><span id="cmd-key-inline">Ctrl</span>&nbsp;K</kbd>
+      </div>
+      <div id="cmd-results" class="max-h-[min(24rem,50vh)] overflow-y-auto scrollbar-thin p-2" role="listbox" aria-label="Commands"></div>
+      <div class="px-4 py-2.5 border-t border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
+        <span class="hidden sm:inline">↑↓ navigate&nbsp;&nbsp;·&nbsp;&nbsp;↵ select&nbsp;&nbsp;·&nbsp;&nbsp;esc close</span>
+        <span class="sm:hidden">Tap to run</span>
+        <span id="cmd-hint"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 items-end" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="/app.js"></script>
+
+  <!-- Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js')
+          .then(reg => {
+            console.log('[SW] Registered:', reg.scope);
+            reg.addEventListener('updatefound', () => {
+              const newWorker = reg.installing;
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  // New version available
+                  if (confirm('A new version of NexDesk is available. Reload to update?')) {
+                    window.location.reload();
+                  }
+                }
+              });
+            });
+          })
+          .catch(err => console.warn('[SW] Registration failed:', err));
+      });
+    }
+  </script>
+</body>
+</html>

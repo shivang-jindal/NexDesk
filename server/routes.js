@@ -1,0 +1,1583 @@
+// routes.js — All REST API endpoints
+import db from './db.js';
+import tools from './tools.js';
+import { createRhode } from './rhode.js';
+import { embed } from './embeddings.js';
+import { listProviders, getProvider } from './ai-gateway.js';
+import { encrypt, decrypt, verifyPassword, hashPassword, isEncrypted } from './crypto.js';
+import { randomBytes } from 'node:crypto';
+import workflows from './workflows.js';
+import knowledgeGraph, { ENTITY_TYPES, RELATIONSHIP_TYPES } from './knowledge-graph.js';
+import focusManager from './focus.js';
+import commandPalette, { COMMAND_CATEGORIES, BUILTIN_COMMANDS } from './command-palette.js';
+import memorySystem, { MEMORY_TYPES, IMPORTANCE } from './memory.js';
+import dashboardManager, { WIDGET_TYPES, LAYOUT_PRESETS } from './dashboards.js';
+import nlQuery, { QUERY_TYPES, SCHEMA_CONTEXT } from './nl-query.js';
+import agentSystem, { AGENT_TYPES } from './agents.js';
+
+// Session duration: 30 days
+const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000;
+
+// Authentication middleware
+function requireAuth(req, res, next) {
+  const sessionId = req.headers['x-session-id'] || req.cookies?.session_id;
+  if (!sessionId) {
+    return res.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' });
+  }
+  const session = db.prepare('SELECT s.*, u.* FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.id = ? AND s.expires_at > ?')
+    .get(sessionId, Date.now());
+  if (!session) {
+    return res.status(401).json({ error: 'Invalid or expired session', code: 'SESSION_INVALID' });
+  }
+  req.user = session;
+  req.sessionId = sessionId;
+  next();
+}
+
+// Optional auth - doesn't fail if no session
+function optionalAuth(req, res, next) {
+  const sessionId = req.headers['x-session-id'] || req.cookies?.session_id;
+  if (sessionId) {
+    const session = db.prepare('SELECT s.*, u.* FROM sessions s JOIN users u ON s.user_id = u.id WHERE s.id = ? AND s.expires_at > ?')
+      .get(sessionId, Date.now());
+    if (session) {
+      req.user = session;
+      req.sessionId = sessionId;
+    }
+  }
+  next();
+}
+
+export function registerRoutes(app) {
+  // Cookie parser (simple)
+  app.use((req, res, next) => {
+    req.cookies = {};
+    const cookieHeader = req.headers.cookie;
+    if (cookieHeader) {
+      cookieHeader.split(';').forEach(c => {
+        const [k, v] = c.trim().split('=');
+        if (k && v) req.cookies[k] = decodeURIComponent(v);
+      });
+    }
+    next();
+  });
+
+  // ---- Health ----
+  app.get('/api/health', (_, res) => res.json({ ok: true, time: Date.now() }));
+
+  // ---- Authentication ----
+  app.post('/api/auth/register', (req, res) => {
+    const { name, password } = req.body;
+    if (!name || !password) return res.status(400).json({ error: 'Name and password required' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    
+    const existing = db.prepare('SELECT 1 FROM users WHERE name = ?').get(name);
+    if (existing) return res.status(409).json({ error: 'User already exists' });
+    
+    const passwordHash = hashPassword(password);
+    const masterHash = hashPassword(password); // Same for now, could be separate
+    const r = db.prepare('INSERT INTO users (name, master_password_hash) VALUES (?,?)').run(name, masterHash);
+    
+    const sessionId = randomBytes(32).toString('hex');
+    const expiresAt = Date.now() + SESSION_DURATION;
+    db.prepare('INSERT INTO sessions (id, user_id, expires_at, ip, user_agent) VALUES (?,?,?,?,?)')
+      .run(sessionId, r.lastInsertRowid, expiresAt, req.ip, req.headers['user-agent'] || '');
+    
+    res.cookie('session_id', sessionId, { httpOnly: true, sameSite: 'lax', maxAge: SESSION_DURATION });
+    res.json({ ok: true, user: { id: r.lastInsertRowid, name }, sessionId });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { name, password } = req.body;
+    if (!name || !password) return res.status(400).json({ error: 'Name and password required' });
+    
+    const user = db.prepare('SELECT * FROM users WHERE name = ?').get(name);
+    if (!user || !user.master_password_hash || !verifyPassword(password, user.master_password_hash)) {
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
+    
+    const sessionId = randomBytes(32).toString('hex');
+    const expiresAt = Date.now() + SESSION_DURATION;
+    db.prepare('INSERT INTO sessions (id, user_id, expires_at, ip, user_agent) VALUES (?,?,?,?,?)')
+      .run(sessionId, user.id, expiresAt, req.ip, req.headers['user-agent'] || '');
+    
+    res.cookie('session_id', sessionId, { httpOnly: true, sameSite: 'lax', maxAge: SESSION_DURATION });
+    res.json({ ok: true, user: { id: user.id, name: user.name }, sessionId });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const sessionId = req.headers['x-session-id'] || req.cookies?.session_id;
+    if (sessionId) {
+      db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    }
+    res.clearCookie('session_id');
+    res.json({ ok: true });
+  });
+
+  app.get('/api/auth/me', optionalAuth, (req, res) => {
+    if (req.user) {
+      res.json({ authenticated: true, user: { id: req.user.id, name: req.user.name, theme: req.user.theme } });
+    } else {
+      res.json({ authenticated: false });
+    }
+  });
+
+  // Vault unlock/lock
+  app.post('/api/vault/unlock', requireAuth, (req, res) => {
+    const { password } = req.body;
+    const user = db.prepare('SELECT master_password_hash FROM users WHERE id = ?').get(req.user.id);
+    if (!user || !verifyPassword(password, user.master_password_hash)) {
+      return res.status(401).json({ error: 'Incorrect master password' });
+    }
+    db.prepare('UPDATE users SET vault_unlocked = 1 WHERE id = ?').run(req.user.id);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/vault/lock', requireAuth, (req, res) => {
+    db.prepare('UPDATE users SET vault_unlocked = 0 WHERE id = ?').run(req.user.id);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/vault/status', requireAuth, (req, res) => {
+    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+    res.json({ unlocked: !!user?.vault_unlocked });
+  });
+
+  // ---- Settings ----
+  app.get('/api/settings', optionalAuth, (_, res) => {
+    const rows = db.prepare('SELECT key, value FROM settings').all();
+    res.json(Object.fromEntries(rows.map(r => [r.key, JSON.parse(r.value)])));
+  });
+  app.post('/api/settings', optionalAuth, (req, res) => {
+    for (const [k, v] of Object.entries(req.body)) {
+      db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)').run(k, JSON.stringify(v));
+    }
+    res.json({ ok: true });
+  });
+
+  // ---- Projects ----
+  app.get('/api/projects', optionalAuth, (_, res) => {
+    const projects = db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all();
+    for (const p of projects) {
+      p.taskCounts = db.prepare('SELECT status, COUNT(*) c FROM tasks WHERE project_id = ? GROUP BY status').all(p.id);
+    }
+    res.json(projects);
+  });
+  app.post('/api/projects', optionalAuth, (req, res) => {
+    const { name, description, color, icon } = req.body;
+    const r = db.prepare('INSERT INTO projects (name, description, color, icon) VALUES (?,?,?,?)')
+      .run(name, description, color || '#3b82f6', icon || 'folder');
+    res.json({ id: r.lastInsertRowid, name, description, color, icon });
+  });
+  app.patch('/api/projects/:id', optionalAuth, (req, res) => {
+    const fields = [], vals = [];
+    for (const k of ['name', 'description', 'color', 'icon', 'status']) {
+      if (req.body[k] !== undefined) { fields.push(`${k}=?`); vals.push(req.body[k]); }
+    }
+    if (!fields.length) return res.status(400).json({ error: 'No fields' });
+    vals.push(req.params.id);
+    db.prepare(`UPDATE projects SET ${fields.join(',')}, updated_at=strftime('%s','now') WHERE id=?`).run(...vals);
+    res.json({ ok: true });
+  });
+  app.delete('/api/projects/:id', optionalAuth, (req, res) => {
+    db.prepare('DELETE FROM projects WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---- Tasks ----
+  app.get('/api/tasks', optionalAuth, (req, res) => {
+    const { project_id, status } = req.query;
+    let sql = 'SELECT * FROM tasks WHERE 1=1', params = [];
+    if (project_id) { sql += ' AND project_id=?'; params.push(project_id); }
+    if (status) { sql += ' AND status=?'; params.push(status); }
+    sql += ' ORDER BY priority DESC, created_at';
+    res.json(db.prepare(sql).all(...params));
+  });
+  app.post('/api/tasks', optionalAuth, (req, res) => {
+    const { project_id, title, description, priority, due_date, tags } = req.body;
+    const r = db.prepare('INSERT INTO tasks (project_id, title, description, priority, due_date, tags) VALUES (?,?,?,?,?,?)')
+      .run(project_id || null, title, description || '', priority || 0, due_date || null, JSON.stringify(tags || []));
+    res.json({ id: r.lastInsertRowid, project_id, title, description, priority, due_date, tags, status: 'todo' });
+  });
+  app.patch('/api/tasks/:id', optionalAuth, (req, res) => {
+    const fields = [], vals = [];
+    for (const k of ['project_id', 'title', 'description', 'status', 'priority', 'due_date', 'tags']) {
+      if (req.body[k] !== undefined) { fields.push(`${k}=?`); vals.push(k === 'tags' ? JSON.stringify(req.body[k]) : req.body[k]); }
+    }
+    fields.push('updated_at=strftime(\'%s\',\'now\')');
+    vals.push(req.params.id);
+    db.prepare(`UPDATE tasks SET ${fields.join(',')} WHERE id=?`).run(...vals);
+    res.json({ ok: true });
+  });
+  app.delete('/api/tasks/:id', optionalAuth, (req, res) => {
+    db.prepare('DELETE FROM tasks WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---- Notes ----
+  app.get('/api/notes', optionalAuth, (req, res) => {
+    const { project_id } = req.query;
+    let sql = 'SELECT * FROM notes WHERE 1=1', params = [];
+    if (project_id) { sql += ' AND project_id=?'; params.push(project_id); }
+    sql += ' ORDER BY updated_at DESC';
+    res.json(db.prepare(sql).all(...params));
+  });
+  app.post('/api/notes', optionalAuth, (req, res) => {
+    const { project_id, title, content, tags } = req.body;
+    const r = db.prepare('INSERT INTO notes (project_id, title, content, tags) VALUES (?,?,?,?)')
+      .run(project_id || null, title, content || '', JSON.stringify(tags || []));
+    res.json({ id: r.lastInsertRowid, project_id, title, content, tags });
+  });
+  app.patch('/api/notes/:id', optionalAuth, (req, res) => {
+    const fields = [], vals = [];
+    for (const k of ['project_id', 'title', 'content', 'tags']) {
+      if (req.body[k] !== undefined) { fields.push(`${k}=?`); vals.push(k === 'tags' ? JSON.stringify(req.body[k]) : req.body[k]); }
+    }
+    fields.push('updated_at=strftime(\'%s\',\'now\')');
+    vals.push(req.params.id);
+    db.prepare(`UPDATE notes SET ${fields.join(',')} WHERE id=?`).run(...vals);
+    res.json({ ok: true });
+  });
+  app.delete('/api/notes/:id', optionalAuth, (req, res) => {
+    db.prepare('DELETE FROM notes WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---- Calendar ----
+  app.get('/api/calendar', optionalAuth, (req, res) => {
+    const { start, end } = req.query;
+    let sql = 'SELECT * FROM calendar_events WHERE 1=1', params = [];
+    if (start) { sql += ' AND end_time >= ?'; params.push(+start); }
+    if (end) { sql += ' AND start_time <= ?'; params.push(+end); }
+    sql += ' ORDER BY start_time';
+    res.json(db.prepare(sql).all(...params));
+  });
+  app.post('/api/calendar', optionalAuth, (req, res) => {
+    const { title, description, start_time, end_time, all_day, color } = req.body;
+    const r = db.prepare('INSERT INTO calendar_events (title, description, start_time, end_time, all_day, color) VALUES (?,?,?,?,?,?)')
+      .run(title, description || '', start_time, end_time, all_day ? 1 : 0, color || '#3b82f6');
+    res.json({ id: r.lastInsertRowid, title, description, start_time, end_time, all_day, color });
+  });
+  app.patch('/api/calendar/:id', optionalAuth, (req, res) => {
+    const fields = [], vals = [];
+    for (const k of ['title', 'description', 'start_time', 'end_time', 'all_day', 'color']) {
+      if (req.body[k] !== undefined) { fields.push(`${k}=?`); vals.push(k === 'all_day' ? (req.body[k] ? 1 : 0) : req.body[k]); }
+    }
+    vals.push(req.params.id);
+    db.prepare(`UPDATE calendar_events SET ${fields.join(',')} WHERE id=?`).run(...vals);
+    res.json({ ok: true });
+  });
+  app.delete('/api/calendar/:id', optionalAuth, (req, res) => {
+    db.prepare('DELETE FROM calendar_events WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---- AI Providers ----
+  app.get('/api/ai/providers', optionalAuth, async (_, res) => {
+    const provs = await listProviders();
+    res.json(provs.map(p => ({ id: p.id, name: p.name, type: p.type, baseUrl: p.baseUrl, model: p.model, isDefault: !!p.config?.isDefault })));
+  });
+  app.post('/api/ai/providers', optionalAuth, (req, res) => {
+    const { name, type, base_url, api_key, model, is_default, config } = req.body;
+    if (is_default) db.prepare('UPDATE ai_providers SET is_default=0').run();
+    const r = db.prepare('INSERT INTO ai_providers (name, type, base_url, api_key, model, is_default, enabled, config) VALUES (?,?,?,?,?,?,1,?)')
+      .run(name, type, base_url || '', api_key || '', model || '', is_default ? 1 : 0, JSON.stringify(config || {}));
+    res.json({ id: r.lastInsertRowid });
+  });
+  app.patch('/api/ai/providers/:id', optionalAuth, (req, res) => {
+    const fields = [], vals = [];
+    for (const k of ['name', 'type', 'base_url', 'api_key', 'model', 'is_default', 'enabled', 'config']) {
+      if (req.body[k] !== undefined) { fields.push(`${k}=?`); vals.push(k === 'config' ? JSON.stringify(req.body[k]) : req.body[k]); }
+    }
+    if (req.body.is_default) db.prepare('UPDATE ai_providers SET is_default=0').run();
+    vals.push(req.params.id);
+    db.prepare(`UPDATE ai_providers SET ${fields.join(',')} WHERE id=?`).run(...vals);
+    res.json({ ok: true });
+  });
+  app.delete('/api/ai/providers/:id', optionalAuth, (req, res) => {
+    db.prepare('DELETE FROM ai_providers WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+  app.post('/api/ai/providers/:id/test', optionalAuth, async (req, res) => {
+    try {
+      const p = await getProvider(req.params.id);
+      const models = await p.listModels();
+      res.json({ ok: true, models });
+    } catch (e) {
+      res.status(400).json({ ok: false, error: e.message });
+    }
+  });
+
+  // ---- Rhode Chat ----
+  const rhodeCache = new Map();
+  function getRhode(providerId) {
+    const key = providerId || 'default';
+    if (!rhodeCache.has(key)) rhodeCache.set(key, createRhode(providerId));
+    return rhodeCache.get(key);
+  }
+  app.post('/api/chat', optionalAuth, async (req, res) => {
+    try {
+      const { message, providerId, sessionId, title } = req.body;
+      const rhode = await getRhode(providerId);
+      if (sessionId) rhode.sessionId = sessionId;
+      const result = await rhode.chat(message, { title });
+      res.json(result);
+    } catch (e) {
+      console.error('[chat]', e);
+      res.status(500).json({ error: e.message });
+    }
+  });
+  app.get('/api/chat/sessions', optionalAuth, async (req, res) => {
+    const rhode = await getRhode();
+    res.json(await rhode.listSessions());
+  });
+  app.get('/api/chat/sessions/:id', optionalAuth, async (req, res) => {
+    const rhode = await getRhode();
+    res.json(await rhode.getHistory(+req.params.id));
+  });
+  app.delete('/api/chat/sessions/:id', optionalAuth, (req, res) => {
+    db.prepare('DELETE FROM chat_sessions WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---- Tools / Plugins ----
+  app.get('/api/tools', optionalAuth, (_, res) => {
+    res.json(tools.getAllTools());
+  });
+  app.post('/api/tools/execute', optionalAuth, async (req, res) => {
+    try {
+      const { name, args } = req.body;
+      const result = await tools.execute(name, args);
+      res.json({ ok: true, result });
+    } catch (e) {
+      res.status(400).json({ ok: false, error: e.message });
+    }
+  });
+  app.get('/api/plugins', optionalAuth, (_, res) => {
+    const rows = db.prepare('SELECT * FROM plugins ORDER BY name').all();
+    res.json(rows.map(r => ({ ...r, config: JSON.parse(r.config), tools: tools.getAllTools().filter(t => t.plugin === r.name) })));
+  });
+  app.post('/api/plugins/:name/enable', optionalAuth, (req, res) => {
+    db.prepare('UPDATE plugins SET enabled=1 WHERE name=?').run(req.params.name);
+    tools.loadAll();
+    res.json({ ok: true });
+  });
+  app.post('/api/plugins/:name/disable', optionalAuth, (req, res) => {
+    db.prepare('UPDATE plugins SET enabled=0 WHERE name=?').run(req.params.name);
+    tools.loadAll();
+    res.json({ ok: true });
+  });
+
+  // ---- Sustainability ----
+  app.get('/api/sustainability', optionalAuth, (req, res) => {
+    const { days = 30 } = req.query;
+    const cutoff = Date.now() - days * 86400000;
+    const rows = db.prepare('SELECT * FROM sustainability_log WHERE created_at >= ? ORDER BY date').all(cutoff);
+    res.json(rows);
+  });
+  app.post('/api/sustainability', optionalAuth, (req, res) => {
+    const { date, carbon_footprint, energy_kwh, notes } = req.body;
+    db.prepare('INSERT OR REPLACE INTO sustainability_log (date, carbon_footprint, energy_kwh, notes) VALUES (?,?,?,?)')
+      .run(date, carbon_footprint || 0, energy_kwh || 0, notes || '');
+    res.json({ ok: true });
+  });
+
+  // ---- Backups ----
+  app.get('/api/backups', optionalAuth, (_, res) => {
+    res.json(db.prepare('SELECT * FROM backups ORDER BY created_at DESC').all());
+  });
+  app.post('/api/backups', optionalAuth, (req, res) => {
+    const { name, path, size, tables } = req.body;
+    const r = db.prepare('INSERT INTO backups (name, path, size, tables) VALUES (?,?,?,?)')
+      .run(name, path, size || 0, tables || 'all');
+    res.json({ id: r.lastInsertRowid });
+  });
+
+  // ---- Developer Vault (with encryption) ----
+  // List vault entries (without values, or decrypted if unlocked)
+  app.get('/api/vault', requireAuth, async (req, res) => {
+    const user = db.prepare('SELECT vault_unlocked, master_password_hash FROM users WHERE id = ?').get(req.user.id);
+    const entries = db.prepare('SELECT id, name, type, value, encrypted, metadata, tags, created_at, updated_at FROM developer_vault ORDER BY updated_at DESC').all();
+    
+    const result = entries.map(e => {
+      let value = e.value;
+      let showValue = false;
+      
+      // If vault is unlocked and value is encrypted, decrypt it
+      if (user.vault_unlocked && e.encrypted) {
+        try {
+          value = decrypt(e.value, req.body.masterPassword || ''); // Will need master password from client
+          showValue = true;
+        } catch {
+          value = '[encrypted]';
+        }
+      } else if (e.encrypted) {
+        value = '[encrypted]';
+      } else {
+        showValue = true;
+      }
+      
+      return {
+        id: e.id,
+        name: e.name,
+        type: e.type,
+        value: showValue ? value : undefined,
+        encrypted: e.encrypted,
+        metadata: JSON.parse(e.metadata || '{}'),
+        tags: JSON.parse(e.tags || '[]'),
+        created_at: e.created_at,
+        updated_at: e.updated_at
+      };
+    });
+    
+    res.json(result);
+  });
+
+  // Get single vault entry with decrypted value
+  app.get('/api/vault/:id', requireAuth, async (req, res) => {
+    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+    const entry = db.prepare('SELECT * FROM developer_vault WHERE id = ?').get(req.params.id);
+    if (!entry) return res.status(404).json({ error: 'Not found' });
+    
+    let value = entry.value;
+    if (user.vault_unlocked && entry.encrypted) {
+      try {
+        // Master password should be sent in request body or header
+        const masterPassword = req.headers['x-master-password'] || req.body.masterPassword;
+        if (!masterPassword) return res.status(400).json({ error: 'Master password required' });
+        value = decrypt(entry.value, masterPassword);
+      } catch {
+        return res.status(400).json({ error: 'Decryption failed' });
+      }
+    } else if (entry.encrypted && !user.vault_unlocked) {
+      return res.status(403).json({ error: 'Vault is locked' });
+    }
+    
+    res.json({
+      id: entry.id,
+      name: entry.name,
+      type: entry.type,
+      value,
+      metadata: JSON.parse(entry.metadata || '{}'),
+      tags: JSON.parse(entry.tags || '[]'),
+      created_at: entry.created_at,
+      updated_at: entry.updated_at
+    });
+  });
+
+  // Add vault entry (encrypt if vault unlocked)
+  app.post('/api/vault', requireAuth, async (req, res) => {
+    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+    const { name, type, value, metadata, tags } = req.body;
+    
+    let storedValue = value;
+    let encrypted = 0;
+    
+    if (user.vault_unlocked) {
+      const masterPassword = req.headers['x-master-password'] || req.body.masterPassword;
+      if (masterPassword) {
+        storedValue = encrypt(value, masterPassword);
+        encrypted = 1;
+      }
+    }
+    
+    const r = db.prepare('INSERT INTO developer_vault (name, type, value, encrypted, metadata, tags) VALUES (?,?,?,?,?,?)')
+      .run(name, type, storedValue, encrypted, JSON.stringify(metadata || {}), JSON.stringify(tags || []));
+    res.json({ id: r.lastInsertRowid, encrypted });
+  });
+
+  // Update vault entry
+  app.patch('/api/vault/:id', requireAuth, async (req, res) => {
+    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+    const entry = db.prepare('SELECT * FROM developer_vault WHERE id = ?').get(req.params.id);
+    if (!entry) return res.status(404).json({ error: 'Not found' });
+    
+    const fields = [], vals = [];
+    for (const k of ['name', 'type', 'value', 'metadata', 'tags']) {
+      if (req.body[k] !== undefined) {
+        let val = req.body[k];
+        if (k === 'value' && user.vault_unlocked) {
+          const masterPassword = req.headers['x-master-password'] || req.body.masterPassword;
+          if (masterPassword) {
+            val = encrypt(val, masterPassword);
+            fields.push('encrypted=?');
+            vals.push(1);
+          }
+        }
+        fields.push(`${k}=?`);
+        vals.push(k === 'metadata' || k === 'tags' ? JSON.stringify(val) : val);
+      }
+    }
+    fields.push('updated_at=strftime(\'%s\',\'now\')');
+    vals.push(req.params.id);
+    db.prepare(`UPDATE developer_vault SET ${fields.join(',')} WHERE id=?`).run(...vals);
+    res.json({ ok: true });
+  });
+
+  // Delete vault entry
+  app.delete('/api/vault/:id', requireAuth, (req, res) => {
+    db.prepare('DELETE FROM developer_vault WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
+  // ---- Global Search (semantic + keyword) ----
+  app.get('/api/search', optionalAuth, async (req, res) => {
+    const { q, limit = 20 } = req.query;
+    if (!q) return res.json([]);
+    try {
+      const qVec = await embed(q);
+      const results = [];
+      // Notes
+      for (const n of db.prepare('SELECT id, title, content, project_id FROM notes').all()) {
+        const hay = `${n.title} ${n.content}`.toLowerCase();
+        if (hay.includes(q.toLowerCase())) results.push({ type: 'note', id: n.id, title: n.title, snippet: n.content.slice(0, 160), score: 1 });
+      }
+      // Tasks
+      for (const t of db.prepare('SELECT id, title, description, project_id FROM tasks').all()) {
+        const hay = `${t.title} ${t.description}`.toLowerCase();
+        if (hay.includes(q.toLowerCase())) results.push({ type: 'task', id: t.id, title: t.title, snippet: t.description?.slice(0, 160) || '', score: 0.9 });
+      }
+      // Projects
+      for (const p of db.prepare('SELECT id, name, description FROM projects').all()) {
+        const hay = `${p.name} ${p.description}`.toLowerCase();
+        if (hay.includes(q.toLowerCase())) results.push({ type: 'project', id: p.id, title: p.name, snippet: p.description?.slice(0, 160) || '', score: 0.8 });
+      }
+      // Semantic via embeddings
+      const embRows = db.prepare('SELECT source_type, source_id, content, vector FROM embeddings').all();
+      for (const r of embRows) {
+        if (!r.vector) continue;
+        const vec = new Float32Array(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength / 4);
+        const sim = qVec.reduce((a, b, i) => a + b * vec[i], 0);
+        if (sim > 0.4) results.push({ type: r.source_type, id: r.source_id, title: r.content.slice(0, 80), snippet: r.content.slice(80, 240), score: sim });
+      }
+      results.sort((a, b) => b.score - a.score);
+      res.json(results.slice(0, +limit));
+    } catch (e) {
+      console.error('[search]', e);
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- Dashboard Summary ----
+  app.get('/api/dashboard', optionalAuth, (_, res) => {
+    const projects = db.prepare('SELECT COUNT(*) c FROM projects WHERE status=\'active\'').get().c;
+    const tasksTodo = db.prepare('SELECT COUNT(*) c FROM tasks WHERE status=\'todo\'').get().c;
+    const tasksDoing = db.prepare('SELECT COUNT(*) c FROM tasks WHERE status=\'in_progress\'').get().c;
+    const tasksDone = db.prepare('SELECT COUNT(*) c FROM tasks WHERE status=\'done\'').get().c;
+    const notes = db.prepare('SELECT COUNT(*) c FROM notes').get().c;
+    const eventsToday = db.prepare('SELECT COUNT(*) c FROM calendar_events WHERE start_time >= ? AND start_time < ?').get(Date.now(), Date.now() + 86400000).c;
+    res.json({ projects, tasksTodo, tasksDoing, tasksDone, notes, eventsToday });
+  });
+
+  // ---- Workflows ----
+  app.get('/api/workflows', optionalAuth, async (_, res) => {
+    try {
+      const list = await workflows.listWorkflows();
+      res.json(list);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/workflows/templates', optionalAuth, async (_, res) => {
+    try {
+      res.json(workflows.getTemplates());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/workflows/node-types', optionalAuth, async (_, res) => {
+    try {
+      res.json(workflows.getNodeTypes());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/workflows/:id', optionalAuth, async (req, res) => {
+    try {
+      const workflow = await workflows.getWorkflow(req.params.id);
+      if (!workflow) return res.status(404).json({ error: 'Not found' });
+      res.json(workflow);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/workflows', optionalAuth, async (req, res) => {
+    try {
+      const workflow = await workflows.createWorkflow(req.body);
+      res.json(workflow);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/workflows/:id', optionalAuth, async (req, res) => {
+    try {
+      const workflow = await workflows.updateWorkflow(req.params.id, req.body);
+      res.json(workflow);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/workflows/:id', optionalAuth, async (req, res) => {
+    try {
+      await workflows.deleteWorkflow(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/workflows/:id/execute', optionalAuth, async (req, res) => {
+    try {
+      const { input } = req.body;
+      const result = await workflows.executeWorkflow(req.params.id, input || {});
+      res.json({ result });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/workflows/:id/executions', optionalAuth, async (req, res) => {
+    try {
+      const executions = await workflows.listExecutions(req.params.id, parseInt(req.query.limit) || 50);
+      res.json(executions);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/workflows/executions/:id', optionalAuth, async (req, res) => {
+    try {
+      const execution = await workflows.getExecution(req.params.id);
+      if (!execution) return res.status(404).json({ error: 'Not found' });
+      res.json(execution);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- Knowledge Graph ----
+  app.get('/api/kg/stats', optionalAuth, async (_, res) => {
+    try {
+      const stats = await knowledgeGraph.getStats();
+      res.json(stats);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/entities', optionalAuth, async (req, res) => {
+    try {
+      const { q, type, limit = 50, semantic = 'true' } = req.query;
+      const entities = await knowledgeGraph.searchEntities(q, { type, limit: +limit, semantic: semantic === 'true' });
+      res.json(entities);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/entities/:id', optionalAuth, async (req, res) => {
+    try {
+      const entity = await knowledgeGraph.getEntity(req.params.id);
+      if (!entity) return res.status(404).json({ error: 'Not found' });
+      res.json(entity);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/kg/entities', optionalAuth, async (req, res) => {
+    try {
+      const entity = await knowledgeGraph.createEntity(req.body);
+      res.json(entity);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/kg/entities/:id', optionalAuth, async (req, res) => {
+    try {
+      const entity = await knowledgeGraph.updateEntity(req.params.id, req.body);
+      res.json(entity);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/kg/entities/:id', optionalAuth, async (req, res) => {
+    try {
+      await knowledgeGraph.deleteEntity(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/entities/:id/neighbors', optionalAuth, async (req, res) => {
+    try {
+      const { depth = 1, maxNodes = 100, relationshipTypes } = req.query;
+      const graph = await knowledgeGraph.getNeighbors(req.params.id, +depth, { maxNodes: +maxNodes, relationshipTypes: relationshipTypes?.split(',') });
+      res.json(graph);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/entities/:id/observations', optionalAuth, async (req, res) => {
+    try {
+      const { limit = 50, semantic = 'false', q } = req.query;
+      const observations = await knowledgeGraph.getObservations(req.params.id, { limit: +limit, semantic: semantic === 'true', query: q });
+      res.json(observations);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/kg/entities/:id/observations', optionalAuth, async (req, res) => {
+    try {
+      const observation = await knowledgeGraph.addObservation(req.params.id, req.body.content, req.body);
+      res.json(observation);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/relationships', optionalAuth, async (req, res) => {
+    try {
+      const { sourceId, targetId, type, limit = 100 } = req.query;
+      if (sourceId) {
+        const rels = await knowledgeGraph.getRelationships(sourceId, { type, limit: +limit });
+        res.json(rels);
+      } else if (targetId) {
+        const rels = await knowledgeGraph.getRelationships(targetId, { type, limit: +limit, direction: 'incoming' });
+        res.json(rels);
+      } else {
+        res.status(400).json({ error: 'sourceId or targetId required' });
+      }
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/kg/relationships', optionalAuth, async (req, res) => {
+    try {
+      const relationship = await knowledgeGraph.createRelationship(req.body);
+      res.json(relationship);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/kg/relationships/:id', optionalAuth, async (req, res) => {
+    try {
+      await knowledgeGraph.deleteRelationship(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/path', optionalAuth, async (req, res) => {
+    try {
+      const { source, target, maxDepth = 4 } = req.query;
+      if (!source || !target) return res.status(400).json({ error: 'source and target required' });
+      const path = await knowledgeGraph.findPath(source, target, +maxDepth);
+      res.json({ path });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/kg/extract', optionalAuth, async (req, res) => {
+    try {
+      const { text, sourceType = 'note', sourceId } = req.body;
+      if (!text) return res.status(400).json({ error: 'text required' });
+      const result = await knowledgeGraph.extractEntitiesFromText(text, sourceType, sourceId);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/kg/entity-types', optionalAuth, async (_, res) => {
+    res.json(ENTITY_TYPES);
+  });
+
+  app.get('/api/kg/relationship-types', optionalAuth, async (_, res) => {
+    res.json(RELATIONSHIP_TYPES);
+  });
+
+  // ---- Focus Mode ----
+  app.get('/api/focus/session-types', optionalAuth, async (_, res) => {
+    try {
+      res.json(focusManager.getSessionTypes());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/sounds', optionalAuth, async (_, res) => {
+    try {
+      res.json(focusManager.getSounds());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1; // Default to user 1 for demo
+      const session = await focusManager.startSession(userId, req.body);
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/sessions', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const { limit = 50, status, startDate, endDate } = req.query;
+      const sessions = await focusManager.getHistory(userId, { limit: +limit, status, startDate, endDate });
+      res.json(sessions);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/sessions/:id', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.getSession(req.params.id);
+      if (!session) return res.status(404).json({ error: 'Not found' });
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/focus/sessions/:id', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.updateSession(req.params.id, req.body);
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions/:id/pause', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.pauseSession(req.params.id);
+      if (!session) return res.status(400).json({ error: 'Cannot pause' });
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions/:id/resume', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.resumeSession(req.params.id);
+      if (!session) return res.status(400).json({ error: 'Cannot resume' });
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions/:id/complete', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.completeSession(req.params.id);
+      if (!session) return res.status(400).json({ error: 'Cannot complete' });
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions/:id/cancel', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.cancelSession(req.params.id);
+      if (!session) return res.status(400).json({ error: 'Cannot cancel' });
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/sessions/:id/blocks', optionalAuth, async (req, res) => {
+    try {
+      const blocks = await focusManager.getBlocks(req.params.id);
+      res.json(blocks);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions/:id/blocks', optionalAuth, async (req, res) => {
+    try {
+      const { type, target, action } = req.body;
+      const block = await focusManager.addBlock(req.params.id, type, target, action);
+      res.json(block);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/focus/blocks/:id', optionalAuth, async (req, res) => {
+    try {
+      await focusManager.removeBlock(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/focus/sessions/:id/sound', optionalAuth, async (req, res) => {
+    try {
+      const { soundId, volume } = req.body;
+      const sound = await focusManager.setSound(req.params.id, soundId, volume);
+      if (!sound) return res.status(400).json({ error: 'Invalid sound' });
+      res.json(sound);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/sounds', optionalAuth, async (_, res) => {
+    try {
+      res.json(focusManager.getSounds());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/analytics', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const { days = 30 } = req.query;
+      const analytics = await focusManager.getAnalytics(userId, +days);
+      res.json(analytics);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/focus/stats', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const stats = await focusManager.getStats(userId);
+      res.json(stats);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- Command Palette ----
+  app.get('/api/palette/commands', optionalAuth, async (req, res) => {
+    try {
+      const { q, category, limit = 50 } = req.query;
+      const results = commandPalette.searchCommands(q || '', { category, limit: +limit });
+      res.json(results);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/palette/categories', optionalAuth, async (_, res) => {
+    try {
+      res.json(COMMAND_CATEGORIES);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/palette/execute', optionalAuth, async (req, res) => {
+    try {
+      const { commandId, args } = req.body;
+      if (!commandId) return res.status(400).json({ error: 'commandId required' });
+      const result = await commandPalette.executeCommand(commandId, args || {}, { userId: req.user?.id });
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/palette/history', optionalAuth, async (req, res) => {
+    try {
+      const { limit = 50 } = req.query;
+      res.json(commandPalette.getHistory(+limit));
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/palette/commands', optionalAuth, async (req, res) => {
+    try {
+      const command = await commandPalette.createCommand(req.body);
+      res.json(command);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/palette/commands/:id', optionalAuth, async (req, res) => {
+    try {
+      const command = await commandPalette.updateCommand(req.params.id, req.body);
+      res.json(command);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/palette/commands/:id', optionalAuth, async (req, res) => {
+    try {
+      await commandPalette.deleteCommand(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/palette/macros', optionalAuth, async (req, res) => {
+    try {
+      const macro = await commandPalette.createMacro(req.body);
+      res.json(macro);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/palette/macros/:id', optionalAuth, async (req, res) => {
+    try {
+      const macro = await commandPalette.updateMacro(req.params.id, req.body);
+      res.json(macro);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/palette/macros/:id', optionalAuth, async (req, res) => {
+    try {
+      await commandPalette.deleteMacro(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/palette/chains', optionalAuth, async (req, res) => {
+    try {
+      const chain = await commandPalette.createChain(req.body);
+      res.json(chain);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/palette/chains/:id', optionalAuth, async (req, res) => {
+    try {
+      const chain = await commandPalette.updateChain(req.params.id, req.body);
+      res.json(chain);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/palette/chains/:id', optionalAuth, async (req, res) => {
+    try {
+      await commandPalette.deleteChain(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- AI Memory System ----
+  app.get('/api/memory/stats', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const stats = await memorySystem.getStats(userId);
+      res.json(stats);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/memory', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const { q, type, limit = 20, minSimilarity = 0.3, importanceMin = 0 } = req.query;
+      const memories = await memorySystem.searchMemories(userId, q, { type, limit: +limit, minSimilarity: +minSimilarity, importanceMin: +importanceMin });
+      res.json(memories);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/memory/:id', optionalAuth, async (req, res) => {
+    try {
+      const memory = await memorySystem.getMemory(req.params.id);
+      if (!memory) return res.status(404).json({ error: 'Not found' });
+      await memorySystem.recordAccess(req.params.id);
+      res.json(memory);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/memory', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const memory = await memorySystem.createMemory(userId, req.body);
+      res.json(memory);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/memory/:id', optionalAuth, async (req, res) => {
+    try {
+      const memory = await memorySystem.updateMemory(req.params.id, req.body);
+      res.json(memory);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/memory/:id', optionalAuth, async (req, res) => {
+    try {
+      await memorySystem.deleteMemory(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/memory/:id/related', optionalAuth, async (req, res) => {
+    try {
+      const { depth = 2, maxNodes = 50 } = req.query;
+      const graph = await memorySystem.getRelated(req.params.id, +depth, +maxNodes);
+      res.json(graph);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/memory/consolidate', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const { strategy = 'summarize', maxMemories = 10, minSimilarity = 0.7 } = req.body;
+      const results = await memorySystem.consolidate(userId, { strategy, maxMemories, minSimilarity });
+      res.json(results);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/memory/link', optionalAuth, async (req, res) => {
+    try {
+      const { sourceId, targetId, type = 'related', strength = 1.0 } = req.body;
+      if (!sourceId || !targetId) return res.status(400).json({ error: 'sourceId and targetId required' });
+      const link = await memorySystem.linkMemories(sourceId, targetId, type, strength);
+      res.json(link);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Working memory
+  app.post('/api/memory/working', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const { key, value, ttl } = req.body;
+      if (!key) return res.status(400).json({ error: 'key required' });
+      const result = await memorySystem.setWorkingMemory(userId, key, value, ttl);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/memory/working/:key', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const value = await memorySystem.getWorkingMemory(userId, req.params.key);
+      if (value === null) return res.status(404).json({ error: 'Not found' });
+      res.json({ key: req.params.key, value });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/memory/working', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      await memorySystem.clearWorkingMemory(userId);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Memory types
+  app.get('/api/memory/types', optionalAuth, async (_, res) => {
+    res.json(MEMORY_TYPES);
+  });
+
+  app.get('/api/memory/importance', optionalAuth, async (_, res) => {
+    res.json(IMPORTANCE);
+  });
+
+  // ---- Dashboards ----
+  app.get('/api/dashboards', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const dashboards = await dashboardManager.getDashboards(userId);
+      res.json(dashboards);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/dashboards/presets', optionalAuth, async (_, res) => {
+    try {
+      res.json(dashboardManager.getLayoutPresets());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/dashboards/widget-types', optionalAuth, async (_, res) => {
+    try {
+      res.json(dashboardManager.getWidgetTypes());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/dashboards/widget-categories', optionalAuth, async (_, res) => {
+    try {
+      res.json(dashboardManager.getWidgetCategories());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/dashboards/:id', optionalAuth, async (req, res) => {
+    try {
+      const dashboard = await dashboardManager.getDashboard(req.params.id);
+      if (!dashboard) return res.status(404).json({ error: 'Not found' });
+      res.json(dashboard);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/dashboards', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const dashboard = await dashboardManager.createDashboard(userId, req.body);
+      res.json(dashboard);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/dashboards/:id', optionalAuth, async (req, res) => {
+    try {
+      const dashboard = await dashboardManager.updateDashboard(req.params.id, req.body);
+      res.json(dashboard);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/dashboards/:id', optionalAuth, async (req, res) => {
+    try {
+      await dashboardManager.deleteDashboard(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/dashboards/:id/apply-preset', optionalAuth, async (req, res) => {
+    try {
+      const { presetId } = req.body;
+      if (!presetId) return res.status(400).json({ error: 'presetId required' });
+      const dashboard = dashboardManager.applyPreset(req.params.id, presetId);
+      res.json(dashboard);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/dashboards/:id/export', optionalAuth, async (req, res) => {
+    try {
+      const exported = await dashboardManager.exportDashboard(req.params.id);
+      res.json(exported);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/dashboards/import', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const dashboard = await dashboardManager.importDashboard(userId, req.body);
+      res.json(dashboard);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Widget management
+  app.post('/api/dashboards/:id/widgets', optionalAuth, async (req, res) => {
+    try {
+      const widget = await dashboardManager.addWidget(req.params.id, req.body);
+      res.json(widget);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/dashboards/:dashboardId/widgets/:widgetId', optionalAuth, async (req, res) => {
+    try {
+      const widget = await dashboardManager.updateWidget(req.params.widgetId, req.body);
+      res.json(widget);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/dashboards/:dashboardId/widgets/:widgetId', optionalAuth, async (req, res) => {
+    try {
+      await dashboardManager.removeWidget(req.params.widgetId);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/dashboards/stats', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const stats = await dashboardManager.getStats(userId);
+      res.json(stats);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- Natural Language Query ----
+  app.get('/api/nl-query/types', optionalAuth, async (_, res) => {
+    try {
+      res.json(QUERY_TYPES);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/nl-query/translate', optionalAuth, async (req, res) => {
+    try {
+      const { query, type = 'sql', context } = req.body;
+      if (!query) return res.status(400).json({ error: 'query required' });
+      
+      if (type === 'sql') {
+        const sql = await nlQuery.translateToSQL(query, context);
+        res.json({ type: 'sql', query: sql });
+      } else {
+        const query = await nlQuery.translateToNoSQL(query, context);
+        res.json({ type: 'nosql', query });
+      }
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/nl-query/execute', optionalAuth, async (req, res) => {
+    try {
+      const { query, type = 'sql', context, userId } = req.body;
+      if (!query) return res.status(400).json({ error: 'query required' });
+      
+      const result = await nlQuery.query(query, { type, context, userId: userId || req.user?.id || 1 });
+      nlQuery.addToHistory(query, type, result);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/nl-query/suggest', optionalAuth, async (req, res) => {
+    try {
+      const { partial } = req.body;
+      if (!partial) return res.status(400).json({ error: 'partial query required' });
+      const suggestions = await nlQuery.getSuggestions(partial);
+      res.json(suggestions);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/nl-query/explain', optionalAuth, async (req, res) => {
+    try {
+      const { sql } = req.body;
+      if (!sql) return res.status(400).json({ error: 'sql required' });
+      const explanation = await nlQuery.explainQuery(sql);
+      res.json({ explanation });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/nl-query/validate', optionalAuth, async (req, res) => {
+    try {
+      const { sql } = req.body;
+      if (!sql) return res.status(400).json({ error: 'sql required' });
+      const validation = await nlQuery.validateQuery(sql);
+      res.json(validation);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/nl-query/history', optionalAuth, async (req, res) => {
+    try {
+      const { limit = 50 } = req.query;
+      res.json(nlQuery.getHistory(+limit));
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/nl-query/schema', optionalAuth, async (_, res) => {
+    try {
+      res.json({ schema: SCHEMA_CONTEXT });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- AI Agents ----
+  app.get('/api/agents/types', optionalAuth, async (_, res) => {
+    try {
+      res.json(agentSystem.getAgentTypes());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/agents', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const agents = await agentSystem.listAgents(userId);
+      res.json(agents);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/agents/:id', optionalAuth, async (req, res) => {
+    try {
+      const agent = await agentSystem.getAgent(req.params.id);
+      if (!agent) return res.status(404).json({ error: 'Not found' });
+      res.json(agent);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/agents', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const agent = await agentSystem.createAgent(userId, req.body);
+      res.json(agent);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.patch('/api/agents/:id', optionalAuth, async (req, res) => {
+    try {
+      const agent = await agentSystem.updateAgent(req.params.id, req.body);
+      res.json(agent);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/agents/:id', optionalAuth, async (req, res) => {
+    try {
+      await agentSystem.deleteAgent(req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/agents/:id/run', optionalAuth, async (req, res) => {
+    try {
+      const { goal, context } = req.body;
+      if (!goal) return res.status(400).json({ error: 'goal required' });
+      const result = await agentSystem.runAgent(req.params.id, goal, { context });
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/agents/:id/runs', optionalAuth, async (req, res) => {
+    try {
+      const { limit = 50 } = req.query;
+      const runs = await agentSystem.getAgentRuns(req.params.id, +limit);
+      res.json(runs);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/agents/runs/:id', optionalAuth, async (req, res) => {
+    try {
+      const run = await agentSystem.getRun(req.params.id);
+      if (!run) return res.status(404).json({ error: 'Not found' });
+      res.json(run);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/agents/:id/memory', optionalAuth, async (req, res) => {
+    try {
+      const { key } = req.query;
+      if (key) {
+        const value = await agentSystem.getMemory(req.params.id, key);
+        res.json({ key, value });
+      } else {
+        res.status(400).json({ error: 'key required' });
+      }
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.post('/api/agents/:id/memory', optionalAuth, async (req, res) => {
+    try {
+      const { key, value, ttl } = req.body;
+      if (!key) return res.status(400).json({ error: 'key required' });
+      await agentSystem.setMemory(req.params.id, key, value, ttl);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // ---- Cleanup expired sessions (run periodically) ----
+  setInterval(() => {
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  }, 60 * 60 * 1000); // Every hour
+}

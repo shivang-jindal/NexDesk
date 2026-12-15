@@ -1,0 +1,6 @@
+
+# Added during GitHub backup
+node_modules/
+.npm-cache/
+data/
+*.log

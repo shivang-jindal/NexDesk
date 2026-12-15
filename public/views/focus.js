@@ -1,0 +1,387 @@
+// views/focus.js — Focus Mode View
+import { api } from '../api.js';
+import { Modal } from '../components/Modal.js';
+import { Toast } from '../components/Toast.js';
+
+const toast = new Toast();
+
+export async function renderFocus(container) {
+  try {
+    const [sessionTypes, sounds, stats, recentSessions] = await Promise.all([
+      api.getFocusSessionTypes(),
+      api.getFocusSounds(),
+      api.getFocusStats(),
+      api.getFocusSessions({ limit: 10 }),
+    ]);
+
+    container.innerHTML = `
+      <div class="space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Focus Mode</h2>
+            <p class="text-slate-500 dark:text-slate-400 mt-1">Deep work sessions with Pomodoro, ambient sounds, and distraction blocking</p>
+          </div>
+          <button id="new-session-btn" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium text-sm flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            New Session
+          </button>
+        </div>
+
+        <!-- Stats -->
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          ${renderStatCard('Total Sessions', stats.totalSessions, 'clock', 'primary')}
+          ${renderStatCard('Completed', stats.completedSessions, 'check-circle', 'green')}
+          ${renderStatCard('Work Time', formatDuration(stats.totalWorkTime), 'timer', 'amber')}
+          ${renderStatCard('Streak', `${stats.currentStreak} days`, 'flame', 'red')}
+          ${renderStatCard('Avg Session', formatDuration(stats.avgSessionLength), 'bar-chart', 'blue')}
+        </div>
+
+        <!-- Active Session -->
+        <div id="active-session-container" class="hidden">
+          <div id="active-session" class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
+          </div>
+        </div>
+
+        <!-- Session Types -->
+        <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
+          <h3 class="font-semibold text-slate-900 dark:text-white mb-4">Session Types</h3>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" id="session-types">
+            ${Object.entries(sessionTypes).map(([key, type]) => sessionTypeCard(key, type)).join('')}
+          </div>
+        </div>
+
+        <!-- Recent Sessions -->
+        <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+          <div class="p-4 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+            <h3 class="font-semibold text-slate-900 dark:text-white">Recent Sessions</h3>
+            <a href="#focus-history" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">View all</a>
+          </div>
+          <div class="divide-y divide-slate-200 dark:divide-slate-700" id="recent-sessions">
+            ${recentSessions.length ? recentSessions.map(s => sessionHistoryItem(s)).join('') : '<div class="p-8 text-center text-slate-500 dark:text-slate-400">No sessions yet. Start your first focus session!</div>'}
+          </div>
+        </div>
+
+        <!-- Analytics Chart -->
+        <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
+          <h3 class="font-semibold text-slate-900 dark:text-white mb-4">Weekly Focus Time</h3>
+          <div class="h-64 bg-slate-50 dark:bg-slate-700/50 rounded-lg flex items-center justify-center">
+            <div class="text-center text-slate-500 dark:text-slate-400">
+              <svg class="w-12 h-12 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+              <p>Focus analytics chart coming soon</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    bindEvents();
+
+  } catch (err) {
+    console.error('Focus error:', err);
+    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load focus: ${err.message}</div>`;
+  }
+}
+
+function renderStatCard(label, value, icon, color) {
+  const colors = {
+    primary: 'bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400',
+    green: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
+    amber: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
+    red: 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400',
+    blue: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
+  };
+  
+  const icons = {
+    clock: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    'check-circle': '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    timer: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    flame: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 4-5 4-5s4 3 4 5 2 3.657 4.343 5.343z"/></svg>',
+    'bar-chart': '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>',
+  };
+
+  return `
+    <div class="stat-card bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-sm font-medium text-slate-500 dark:text-slate-400">${label}</p>
+          <p class="text-3xl font-bold text-slate-900 dark:text-white mt-1">${value}</p>
+        </div>
+        <div class="w-12 h-12 rounded-xl ${colors[color]} flex items-center justify-center">
+          ${icons[icon]}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function sessionTypeCard(key, type) {
+  return `
+    <button class="session-type-btn bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 hover:border-primary-300 dark:hover:border-primary-700 transition text-left" data-type="${key}">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-10 h-10 rounded-xl bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-400">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </div>
+        <h4 class="font-semibold text-slate-900 dark:text-white">${type.name}</h4>
+      </div>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-3">${type.workDuration / 60}min work • ${type.breakDuration / 60}min break</p>
+      <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <span>${type.cycles} cycles</span>
+        ${type.longBreakDuration ? `<span>• Long break: ${type.longBreakDuration / 60}min</span>` : ''}
+      </div>
+    </button>
+  `;
+}
+
+function sessionHistoryItem(s) {
+  const statusColors = {
+    completed: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400',
+    cancelled: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400',
+    active: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400',
+    paused: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400',
+  };
+  
+  const phaseIcons = {
+    work: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    break: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    long_break: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>',
+  };
+
+  return `
+    <div class="p-4 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-500">
+          ${phaseIcons[s.phase] || phaseIcons.work}
+        </div>
+        <div>
+          <p class="font-medium text-slate-900 dark:text-white">${s.type.replace('_', ' ')}</p>
+          <p class="text-sm text-slate-500 dark:text-slate-400">${formatDate(s.created_at)} • ${s.current_cycle}/${s.cycles} cycles</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <span class="text-sm px-2 py-1 rounded ${statusColors[s.status] || 'bg-slate-100 text-slate-700'}">${s.status}</span>
+        <span class="text-sm text-slate-500 dark:text-slate-400">${formatDuration(s.total_work_time)} work</span>
+      </div>
+    </div>
+  `;
+}
+
+function formatDuration(ms) {
+  if (!ms) return '0m';
+  const totalMinutes = Math.floor(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+function formatDate(ts) {
+  if (!ts) return 'Never';
+  const d = new Date(ts);
+  const now = new Date();
+  const diff = now - d;
+  if (diff < 60000) return 'Just now';
+  if (diff < 3600000) return `${Math.floor(diff/60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff/3600000)}h ago`;
+  if (diff < 604800000) return `${Math.floor(diff/86400000)}d ago`;
+  return d.toLocaleDateString();
+}
+
+function bindEvents() {
+  const container = document.getElementById('view-container');
+  const activeContainer = document.getElementById('active-session-container');
+  const activeSession = document.getElementById('active-session');
+  const newBtn = document.getElementById('new-session-btn');
+
+  let activeSessionId = null;
+  let countdownTimer = null;
+
+  // Start new session
+  const openForm = () => {
+    Modal.open(sessionFormHTML(), { title: 'Start Focus Session', size: 'lg' });
+    setTimeout(() => {
+      const form = document.getElementById('focus-session-form');
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const data = {
+          type: fd.get('type'),
+          workDuration: parseInt(fd.get('workDuration')) * 60,
+          breakDuration: parseInt(fd.get('breakDuration')) * 60,
+          cycles: parseInt(fd.get('cycles')),
+          ambientSound: fd.get('ambientSound'),
+          soundVolume: parseFloat(fd.get('soundVolume')),
+          notes: fd.get('notes'),
+        };
+        try {
+          const session = await api.startFocusSession(data);
+          Modal.open('');
+          toast.success('Focus session started');
+          activeSessionId = session.id;
+          startCountdown(session);
+          activeContainer.classList.remove('hidden');
+          renderActiveSession(session);
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+    }, 0);
+  };
+
+  newBtn?.addEventListener('click', openForm);
+
+  // Session type buttons
+  container.querySelectorAll('.session-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const type = btn.dataset.type;
+      const sessionType = sessionTypes[type];
+      const form = document.getElementById('focus-session-form');
+      if (form) {
+        form.type.value = type;
+        form.workDuration.value = sessionType.workDuration / 60;
+        form.breakDuration.value = sessionType.breakDuration / 60;
+        form.cycles.value = sessionType.cycles;
+      } else {
+        openForm();
+        setTimeout(() => {
+          const f = document.getElementById('focus-session-form');
+          if (f) {
+            f.type.value = type;
+            f.workDuration.value = sessionTypes[type].workDuration / 60;
+            f.breakDuration.value = sessionTypes[type].breakDuration / 60;
+            f.cycles.value = sessionTypes[type].cycles;
+          }
+        }, 100);
+      }
+    });
+  });
+
+  // Countdown timer
+  function startCountdown(session) {
+    activeSessionId = session.id;
+    activeContainer.classList.remove('hidden');
+    
+    const updateTimer = () => {
+      if (!activeSessionId) return;
+      const sessionData = session;
+      // In a real implementation, this would fetch the current session state
+      // For now, we'll just show a placeholder
+      renderActiveSession({ ...session, id: activeSessionId });
+    };
+    
+    renderActiveSession(session);
+    
+    countdownTimer = setInterval(() => {
+      // Would fetch updated session state
+    }, 1000);
+  }
+
+  function renderActiveSession(session) {
+    const phaseLabels = { work: 'Focus Time', break: 'Short Break', long_break: 'Long Break' };
+    const phaseColors = { work: 'bg-red-500', break: 'bg-green-500', long_break: 'bg-blue-500' };
+    
+    activeSession.innerHTML = `
+      <div class="text-center">
+        <div class="inline-flex items-center gap-2 mb-4">
+          <span class="px-3 py-1 rounded-full text-sm font-medium ${phaseColors[session.phase] || 'bg-red-500'} text-white">
+            ${phaseIcons[session.phase]} ${phaseLabels[session.phase]}
+          </span>
+        </div>
+        <div class="text-6xl font-mono font-bold text-slate-900 dark:text-white mb-4" id="countdown-display">25:00</div>
+        <div class="flex items-center justify-center gap-4 mb-6">
+          <button id="pause-btn" class="px-6 py-3 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-xl font-medium text-lg">Pause</button>
+          <button id="skip-btn" class="px-6 py-3 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-xl font-medium text-lg">Skip</button>
+          <button id="cancel-btn" class="px-6 py-3 bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800 rounded-xl font-medium text-lg text-red-600 dark:text-red-400">Cancel</button>
+        </div>
+        <div class="flex items-center justify-center gap-6 text-sm text-slate-500 dark:text-slate-400">
+          <span>Cycle ${session.current_cycle}/${session.cycles}</span>
+          <span>Sound: ${session.ambient_sound || 'None'}</span>
+        </div>
+      </div>
+    `;
+
+    // Timer logic
+    let remaining = session.phase === 'work' ? session.workDuration : session.breakDuration;
+    const display = document.getElementById('countdown-display');
+    
+    const tick = () => {
+      if (!activeSessionId || remaining <= 0) return;
+      remaining--;
+      const mins = Math.floor(remaining / 60);
+      const secs = remaining % 60;
+      if (display) display.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    };
+    
+    if (countdownTimer) clearInterval(countdownTimer);
+    countdownTimer = setInterval(tick, 1000);
+    tick();
+  }
+
+  const phaseIcons = {
+    work: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    break: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+    long_break: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>',
+  };
+
+  const phaseLabels = {
+    work: 'Focus Time',
+    break: 'Short Break',
+    long_break: 'Long Break',
+  };
+}
+
+function sessionFormHTML() {
+  const types = ['pomodoro', 'short_break', 'long_break', 'deep_work', 'custom'];
+  return `
+    <form id="focus-session-form" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Session Type *</label>
+        <select name="type" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          <option value="pomodoro">Pomodoro (25/5)</option>
+          <option value="short_break">Short Break (5min)</option>
+          <option value="long_break">Long Break (15min)</option>
+          <option value="deep_work">Deep Work (90/20)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Work Duration (min)</label>
+          <input type="number" name="workDuration" min="1" max="180" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="25">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Break Duration (min)</label>
+          <input type="number" name="breakDuration" min="1" max="60" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="5">
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Cycles</label>
+        <input type="number" name="cycles" min="1" max="20" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="4">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ambient Sound</label>
+        <select name="ambientSound" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          <option value="none">None</option>
+          <option value="white_noise">White Noise</option>
+          <option value="pink_noise">Pink Noise</option>
+          <option value="rain">Rain</option>
+          <option value="forest">Forest</option>
+          <option value="coffee_shop">Coffee Shop</option>
+          <option value="lofi">Lo-fi Beats</option>
+          <option value="binaural_focus">Binaural Focus</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Volume</label>
+        <input type="range" name="soundVolume" min="0" max="1" step="0.1" class="w-full" value="0.3">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Notes</label>
+        <textarea name="notes" rows="2" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="Session intention..."></textarea>
+      </div>
+      <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+        <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">Start Session</button>
+      </div>
+    </form>
+  `;
+}

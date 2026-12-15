@@ -1,0 +1,348 @@
+// tools.js — Enhanced Plugin tool registry with hooks, dependencies, marketplace
+import db from './db.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGINS_DIR = path.join(__dirname, '..', 'plugins');
+const MARKETPLACE_DIR = path.join(__dirname, '..', 'plugins', '.marketplace');
+
+class ToolRegistry {
+  constructor() {
+    this.tools = new Map(); // name -> { schema, handler, plugin, hooks }
+    this.plugins = new Map(); // pluginId -> { manifest, tools, hooks, dependencies }
+    this.hooks = new Map(); // hookName -> Set<callback>
+    this.executionOrder = []; // For dependency resolution
+  }
+
+  // Hook system
+  registerHook(hookName, callback, priority = 0) {
+    if (!this.hooks.has(hookName)) this.hooks.set(hookName, new Set());
+    this.hooks.get(hookName).add({ callback, priority });
+    // Convert to sorted array for execution
+    this.hooks.set(hookName, new Set([...this.hooks.get(hookName)].sort((a, b) => b.priority - a.priority)));
+  }
+
+  unregisterHook(hookName, callback) {
+    this.hooks.get(hookName)?.delete(callback);
+  }
+
+  async runHook(hookName, context) {
+    const hooks = this.hooks.get(hookName);
+    if (!hooks) return context;
+    for (const { callback } of hooks) {
+      try {
+        context = await callback(context) || context;
+      } catch (e) {
+        console.error(`[Hook:${hookName}] Error:`, e);
+      }
+    }
+    return context;
+  }
+
+  // Dependency resolution
+  resolveDependencies(plugins) {
+    const resolved = [];
+    const visited = new Set();
+    const visiting = new Set();
+
+    const visit = (name) => {
+      if (visiting.has(name)) throw new Error(`Circular dependency detected: ${name}`);
+      if (visited.has(name)) return;
+      
+      visiting.add(name);
+      const plugin = plugins.get(name);
+      if (plugin?.manifest?.dependencies) {
+        for (const dep of plugin.manifest.dependencies) {
+          if (!plugins.has(dep)) throw new Error(`Missing dependency: ${dep} required by ${name}`);
+          visit(dep);
+        }
+      }
+      visiting.delete(name);
+      visited.add(name);
+      resolved.push(name);
+    };
+
+    for (const name of plugins.keys()) visit(name);
+    return resolved;
+  }
+
+  async loadAll() {
+    // Load from DB
+    const rows = db.prepare(`
+      SELECT t.*, p.name as plugin_name, p.entry_point as plugin_entry
+      FROM tools t JOIN plugins p ON t.plugin_id = p.id
+      WHERE p.enabled = 1
+    `).all();
+    for (const row of rows) {
+      this.registerTool(row.name, JSON.parse(row.schema), row.handler, row.plugin_name);
+    }
+    
+    // Auto-discover plugins in plugins/ dir
+    if (existsSync(PLUGINS_DIR)) {
+      const dirs = readdirSync(PLUGINS_DIR, { withFileTypes: true })
+        .filter(d => d.isDirectory() && d.name !== '.marketplace')
+        .map(d => d.name);
+      
+      // Load all plugin manifests first for dependency resolution
+      const pluginManifests = new Map();
+      for (const dir of dirs) {
+        const manifestPath = path.join(PLUGINS_DIR, dir, 'manifest.json');
+        if (existsSync(manifestPath)) {
+          const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+          pluginManifests.set(dir, { manifest, dir });
+        }
+      }
+      
+      // Resolve load order based on dependencies
+      try {
+        this.executionOrder = this.resolveDependencies(pluginManifests);
+      } catch (e) {
+        console.error('[tools] Dependency resolution failed:', e.message);
+        this.executionOrder = dirs; // Fallback to alphabetical
+      }
+      
+      // Load in dependency order
+      for (const name of this.executionOrder) {
+        await this.loadPlugin(name);
+      }
+    }
+    
+    // Load marketplace index
+    await this.loadMarketplaceIndex();
+    
+    console.log(`[tools] Loaded ${this.tools.size} tools from ${this.plugins.size} plugins`);
+  }
+
+  async loadMarketplaceIndex() {
+    if (!existsSync(MARKETPLACE_DIR)) {
+      // Create default marketplace index
+      await this.updateMarketplaceIndex();
+    }
+  }
+
+  async updateMarketplaceIndex() {
+    if (!existsSync(MARKETPLACE_DIR)) {
+      const { mkdirSync } = await import('node:fs');
+      mkdirSync(MARKETPLACE_DIR, { recursive: true });
+    }
+    
+    const index = {
+      version: 1,
+      updated: Date.now(),
+      plugins: [],
+    };
+    
+    for (const [name, data] of this.plugins) {
+      index.plugins.push({
+        name,
+        version: data.manifest.version,
+        description: data.manifest.description,
+        author: data.manifest.author,
+        tags: data.manifest.tags || [],
+        tools: data.tools.map(t => t.name),
+        dependencies: data.manifest.dependencies || [],
+      });
+    }
+    
+    writeFileSync(
+      path.join(MARKETPLACE_DIR, 'index.json'),
+      JSON.stringify(index, null, 2)
+    );
+  }
+
+  async loadPlugin(name) {
+    const pluginPath = path.join(PLUGINS_DIR, name);
+    const manifestPath = path.join(pluginPath, 'manifest.json');
+    if (!existsSync(manifestPath)) return;
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    
+    // Check dependencies
+    if (manifest.dependencies) {
+      for (const dep of manifest.dependencies) {
+        if (!this.plugins.has(dep)) {
+          console.warn(`[tools] Plugin ${name} depends on ${dep} which is not loaded`);
+        }
+      }
+    }
+    
+    // Upsert in DB
+    let pluginRow = db.prepare('SELECT id FROM plugins WHERE name = ?').get(name);
+    if (!pluginRow) {
+      pluginRow = db.prepare('INSERT INTO plugins (name, version, description, entry_point, enabled, config) VALUES (?,?,?,?,?,?)')
+        .run(name, manifest.version || '1.0.0', manifest.description || '', manifest.entryPoint || 'index.js', manifest.enabled ? 1 : 0, JSON.stringify(manifest.config || {}));
+    } else {
+      db.prepare('UPDATE plugins SET version=?, description=?, entry_point=?, enabled=?, config=? WHERE id=?')
+        .run(manifest.version || '1.0.0', manifest.description || '', manifest.entryPoint || 'index.js', manifest.enabled ? 1 : 0, JSON.stringify(manifest.config || {}), pluginRow.id);
+    }
+    const pluginId = pluginRow.id || pluginRow.lastInsertRowid;
+    
+    // Load the plugin module
+    const entryPath = path.join(pluginPath, manifest.entryPoint || 'index.js');
+    if (!existsSync(entryPath)) return;
+    const mod = await import('file://' + entryPath);
+    const tools = mod.tools || mod.default?.tools || [];
+    const hooks = mod.hooks || mod.default?.hooks || {};
+    
+    // Register hooks from plugin
+    for (const [hookName, callbacks] of Object.entries(hooks)) {
+      const cbArray = Array.isArray(callbacks) ? callbacks : [callbacks];
+      for (const cb of cbArray) {
+        this.registerHook(hookName, cb.callback, cb.priority || 0);
+      }
+    }
+    
+    for (const tool of tools) {
+      const handlerKey = typeof tool.handler === 'function' ? `__inline__${tool.name}` : tool.handler;
+      db.prepare('INSERT OR REPLACE INTO tools (plugin_id, name, description, schema, handler) VALUES (?,?,?,?,?)')
+        .run(pluginId, tool.name, tool.description || '', JSON.stringify(tool.schema), handlerKey);
+      this.registerTool(tool.name, tool.schema, tool.handler, name);
+    }
+    
+    this.plugins.set(name, { manifest, tools, hooks, id: pluginId, dependencies: manifest.dependencies || [] });
+    await this.updateMarketplaceIndex();
+  }
+
+  registerTool(name, schema, handler, plugin) {
+    this.tools.set(name, { schema, handler, plugin });
+  }
+
+  getTool(name) { return this.tools.get(name); }
+  getAllTools() { return Array.from(this.tools.entries()).map(([name, t]) => ({ name, schema: t.schema, plugin: t.plugin })); }
+
+  // Get plugin info for marketplace
+  getPluginInfo(name) {
+    const plugin = this.plugins.get(name);
+    if (!plugin) return null;
+    return {
+      name: plugin.manifest.name,
+      version: plugin.manifest.version,
+      description: plugin.manifest.description,
+      author: plugin.manifest.author,
+      tags: plugin.manifest.tags || [],
+      tools: plugin.tools.map(t => t.name),
+      dependencies: plugin.dependencies,
+      enabled: true,
+    };
+  }
+
+  getAllPlugins() {
+    return Array.from(this.plugins.entries()).map(([name, data]) => ({
+      name,
+      ...this.getPluginInfo(name),
+    }));
+  }
+
+  async execute(name, args, context = {}) {
+    const tool = this.tools.get(name);
+    if (!tool) throw new Error(`Tool not found: ${name}`);
+    
+    // Pre-execution hooks
+    context = await this.runHook('tool:before', { toolName: name, args, context });
+    
+    // Validate args against schema (basic)
+    const validated = this.validateArgs(args, tool.schema);
+    
+    // Execute handler
+    let fn = tool.handler;
+    if (typeof fn !== 'function') {
+      if (fn?.startsWith('__inline__')) {
+        throw new Error(`Inline handler not registered in memory: ${name}`);
+      }
+      if (fn.includes(':')) {
+        const [modPath, fnName] = fn.split(':');
+        const mod = await import(modPath.startsWith('.') ? 'file://' + path.resolve(PLUGINS_DIR, tool.plugin, modPath) : modPath);
+        fn = mod[fnName] || mod.default?.[fnName];
+      } else {
+        const mod = await import('file://' + path.resolve(PLUGINS_DIR, tool.plugin, fn));
+        fn = mod.default || mod[fn];
+      }
+    }
+    if (typeof fn !== 'function') throw new Error(`Handler not a function for ${name}`);
+    
+    let result = await fn(validated, context);
+    
+    // Post-execution hooks
+    context = await this.runHook('tool:after', { toolName: name, args: validated, result, context });
+    
+    return result;
+  }
+
+  validateArgs(args, schema) {
+    if (!schema?.properties) return args;
+    const out = {};
+    for (const [key, prop] of Object.entries(schema.properties)) {
+      if (args[key] === undefined) {
+        if (schema.required?.includes(key)) throw new Error(`Missing required arg: ${key}`);
+        continue;
+      }
+      out[key] = args[key];
+    }
+    return out;
+  }
+
+  // Marketplace methods
+  async searchMarketplace(query, tags = []) {
+    const indexPath = path.join(MARKETPLACE_DIR, 'index.json');
+    if (!existsSync(indexPath)) return [];
+    
+    const index = JSON.parse(readFileSync(indexPath, 'utf8'));
+    let results = index.plugins;
+    
+    if (query) {
+      const q = query.toLowerCase();
+      results = results.filter(p => 
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.tools.some(t => t.toLowerCase().includes(q))
+      );
+    }
+    
+    if (tags.length) {
+      results = results.filter(p => tags.some(t => p.tags.includes(t)));
+    }
+    
+    return results;
+  }
+
+  async installPlugin(name, source) {
+    // In a real implementation, this would download from a registry
+    // For now, just create the plugin directory structure
+    const pluginPath = path.join(PLUGINS_DIR, name);
+    if (existsSync(pluginPath)) throw new Error(`Plugin ${name} already exists`);
+    
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(pluginPath, { recursive: true });
+    
+    // Create basic manifest
+    const manifest = {
+      name,
+      version: '1.0.0',
+      description: `Installed plugin: ${name}`,
+      entryPoint: 'index.js',
+      enabled: true,
+      config: {},
+      dependencies: [],
+      tags: ['community'],
+      author: 'Community',
+    };
+    
+    writeFileSync(path.join(pluginPath, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    
+    // Create basic index.js
+    const indexJs = `// ${name} plugin
+const tools = [];
+
+export default { tools };
+`;
+    writeFileSync(path.join(pluginPath, 'index.js'), indexJs);
+    
+    // Load the new plugin
+    await this.loadPlugin(name);
+    return this.getPluginInfo(name);
+  }
+}
+
+export const tools = new ToolRegistry();
+export default tools;

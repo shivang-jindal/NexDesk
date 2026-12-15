@@ -1,0 +1,236 @@
+
+
+########## FILE: NexDesk AI Productivity Platform Blueprint-4.png ##########
+NexDesk Reference Ul Screens
+¥ Rhode 1. Main Dashboard
+Your All-in-One Al-Powered Workspace 5
+i F a i 1 NexDesk oa c:@
+: Good morning, Alex vs
+1. Project Overview e rina, i
+Build NexDesk, a unified, modular personal productivity platform that brings together development L]
+tools, academic planning, content creation, defensive security, knowledge management, Li e3 as o2 01
+sustainability tracking, and backup management — all in one place. © .
+NexDesk is powered by Rhode, a central Al assistant, and a secure Al Gateway that connects to a
+user-provided API keys from various providers. The platform must be secure, extensible, and usable = ci cod df tty
+‘without Al, with Al features enhancing existing workflows rather than being required. ° [] NeDosk Development. se Ld
+2. Core Goals a ® Tr cy doa scr rs)
+© Deivr a functions, beautiful, and responsive dashbosrd (NexDesk Cor). © - rsa poss
+© Enable secure Al integration with use-controlied AP keys (Nex Al Gteviay). © @ cc
+© Implement Rhode as a central Al assistant with context-aware, tool-based capabilties. + -
+© Bud a song, modular architecture fo future features and modes 3
+© Ensure security, privacy, and data protection at every layer. Pacem tc + mean
+© Provide a grat user experince with clean design, accessibiy, and customisation PR —
+© Start with soi foundation (Phase 1-3), then expand module by mode.
+3. Key Features (Phase 1-3) Pr T—
+NexDesk Core (pase 1) Nex Al Gateway (Phase 2) Rhode Al ace
++ Dashboard with widgets and quick actions + Add/manage Al providers. + Chatinterface with context control Of rn —— = >
+«Pree 8 task management JR ye— + Use prec at, notes, ac le
+* Search, ovcatons, econ acy + Model confseaton ting + Toot syste (ade wih perme
+« Setings, data export + Providertesiog& status + Sumads pans, code explanations
+© Uohdackmodo. response design | + Usage racking & kts + Providerimodel selection 2. Rhode Al Chat Interface
+Persistent ctabase (SQUAEPostreSQU) | + Mock provider or testing + Comersation history
++ User authentication & permissions + Fallback handing & error management + Safe and wransparent actions + Rhode © Coen
+4. Architecture Overview ee
+Frontend Backend Database Nex Al Gateway & Heres a summary of your current scrects and suggested nes sigs
+(React / Next js) (Node js / Express) (PosigresaL) i *
+From pyre (NFER CTD pr email TT
+® rn iio © tors cms == od tom (Gr
+© Arce Dosen @ Owabore Ace © woseows ge ses Louie ‘ “
+x 3 ContestCrastion Pring
+4 Rhode Al as
+5. Tech Stack (Suggested)
+Gg ee oan ge ome
+poets or ding 2 mal 2 3 AlProvider Management 4. Settings
+Al Providers + Ao rower eed
+6. Detailed Step-by-Step Plan 5
+Phase 0: Inspect & Plan Phase 1 NexDesk Core Phase 2 Al Gotoway Open Ie ;
+a, $8 EN faa J Tm dt te hn na re poking
+to pt, dtr svn eo dvr Nes. —
+
+
+########## FILE: NexDesk AI Workspace Specification Poster-3.png ##########
+IN NexDesk. Q seach. Qo Que o |
+tome :
+Good morning, Alex
+Your Al-Powered Personal Operating System Bll 5 3 2 4 esi bwin
+poe ie
+ne workspace. Every tol Your goats. 8 oom a rm ea were
+Grsaron 2 What woukd you ke to work on today?
+A © stems lanl a & owen
+Zz & [J 9] Pai emirate —
+of oF - oli Crp
+Develop Swdy Create Sere Manage Sustain {ER an = EE
+A To
+roms = Oc
+[CE © Ee
+oat by me prea sn 2 ei TS fe ae | Qe rr
+Ort =
+Project Overview Architecture Key Modules (Full Vision)
+Pat ring together development als, academic planning, content crest Frontend (Web App) Aromas STS TH
+mp sored aso as oe i °
+tom es ts re) : i t [E—
+Core Principles Nees or ode prepromy | RL 8 conor
+" i : 0 fr
+i S— ! ! !
+. © rvevores
+KeyRequirements 1 Pr m
+a respons esse web applica @ cuenmock
+or tend, backend, m lod © Rhode
+i, py APIKeye Credentials External Providers
+& Pa Detailed Steps (for OpenCode)
+games ; owe al pee "oo ham
+hase Roadmap ow d + Rates @ ciestetmeach = pan
+rT 50) | | - wow ls Es Ee
+®
+fe
+hua Ne — :
+jexDesk Core) 3 o a
+[re— ‘ ’ =. ® ~evotpeo : Sore
+: 0
+c 5
+‘Additional Module (: 1 " o Dark Mods 3 3
+° = = rr
+0 Miri
+¢
+o ° = E
+;
+¢
+[V] NexDesk organise « Croste + Loam + Buld - Sty Secure + Make a Difowes. Your gools.  Yourdota, Your AL — Allin ane pice.
+
+
+########## FILE: NexDesk Product Roadmap and Architecture Board-2.png ##########
+r= 2 I @ The Big Picture
+NexDesk — : Se
+Good morning, Alex that helps you manage your work, learn, create,
+Your workspace. Your projects. Your Al. | © = place. Start with solid foundation and gro
+a Todays Toke Cums @ moses module by mode
+NexDesk s a unified, modular personal operating system PY =
+® rrr im
+that brig together development, eaming, content creation, | rr Core Components
+security sustanabilty and more — powered by Rhode, your i i i aa [o] er hk i
+a 0 comer aero @ sets ge WATS y
+a OneDashbosrd A-powered k L] : 0
+OL fa
+g.2 [re pors— Jrem—
+[IrR— Modular Design Oro . c= . =
+—— f
+Orme = * coer .
+[0] Secure private [+] ut forthe Future ir ery Ca Long-Term Vision
+rt) + Multiple Al provides (including free options)
+7 Secure Pt hey mono
+Bl | Ucn
+@ 1. Requirements & 2. System Architecture QO 3. Threat Model £7 4. Phase One - NexDesk Core
+Functional Requirements Frontend (React + TypeScript) ( til Goa
+& © API Keys & Credentio aa
+SIME i Ri thet | features that work without Al
++ Persistent database (not in-memory * Migations pied storage, d sccees, Key Features.
+A =3 2 Backend (Nodejs + Express) ha, ot v ox
+f ow AP Endpoints | Business Logic | Authentication | Permission v -
+esr & useroata a seen
+fi + Risk: Data leakage vised access y
+« Data export and backup. ot All Ee 4
+Non-Functional Requirements s Se
+oe wh nl Deliverable:
+3 n— Jv Database (PostgreSQL) La w b applicat
+Q oe we wig Q 6. Success Criteria
+2 :
+I ————
+£2 5. Detailed Implementation Steps w x dimp
+¥ AGenay .
+c Phase 3: Rhode A Pras 4s odes :
+@ =i 0 == a 3
+—— pa . ° 0 vA
+: yo : ° : 4 2 o
+° o
+Develop " 9) . 0 c D 7. Nextsteps
+Kp ; °o ® au
+[-] © so
+° . o
+° PA
+N NexDesk “Not just a tool, but a workspace for your goals.” <> [1] Va [vo] [2]
+Build better you ~NexDesk Bd lem Com Sen Swan
+
+
+########## FILE: NexDesk Product Spec Dashboard-1.png ##########
+N D K AN NexDesk Q sewn ® 0 & a @
+@ oubbosrs Good morning, Alex
+Your Al-Powered Workspace 8 poets Here's hats happering with your projects and tasks today
+@ = Todays Tots Curent pr
+© row Toe Aint. says beet, Dry io PE
+- Foil. A N 0) Ave pl ecm 442 Today A Ferme
+Projects & Tasks 0) Study: Unwar sigetea. Today Ll
+Cy Desens) (Emre Deel Be | MOE
+r (Ge © 0) esckup project data ou Today @ Sec reposioy
+permis 0) Cree) Cr [re =
+© sum @ on [Jit ee [o] —
+? or fo
+=] @ ee a Sh o
+o a o:
+Naples Mumspeeat — 32%) sustanabiity-data 5 top x MR — e
+mee — 8 = . or Eres
+[rp — ee Br
+- Used 2408/1008. 20x [oT
+a E = El RE Correct Modue by @ End Goal
+
+
+########## FILE: NexDesk Unified Workspace Roadmap-5.png ##########
+NexDesk A unified personal operating system
+. ems A
+Your all-in-one workspace. Powered by Rhode. A re a
+Bo NR bo Ko ee FS AR SET circu
+woes | @ os <1] [stn PR T—
+a — i (EE)
+o pes rere Em ——
+2 Fi we ET & [SE]
+® fe Qo K
+ad ro rem pm [5] .
+3 es am | 45 RE —
+® oo T= 3 © Creer [R———— 7
+ps Ri nme iy
+R rants) [C20 pats ° =
+: © ren Rr oi. ° @ room Py
+ro pg
+‘Study Progress. Backup Stam. a F ul8 Model Preferences
+NexDesk Dashboard Rhode Al Assistant Integrated Modes A Provider Management
+© Project Overview © Threat Model (summary) © Detailed Step-by-step Plan
+Goal p wen © Phase 1: NexDesk Core (MVP) Wosk1-2
+ld NexDesk, a unifled, modular productivy platform witha ened srage 05 oul or server sie Bae SE
+Secure Ally (Nex Al Gteway) and cents sian (Rh), Newer info, bg Rls Fp RTA dR
+Start with Phase 1: functional dstoard (exes Core) and Seon to mended roi fi es ee
+persistent precios management Then add the Al fastrctre ps=etuinianlint
+nd Rode i hase 2, allowed by modules ater pases. 8 roms ot i
+Key Principles + Secure authentication and sessions © Wie tests nd erty everyting works,
+1. One platform, multiple connected workspaces. Ered toclos wid Goi %
+2 On hard 1 esisant with authored content
+5. Secure, user controlled A credo Fries
+2. Useful without a paid Al subscription. i sotto © Phase 2: Al Gateway & Rhode Vest 3-5
+5. Modular architecture for ture expansion. Reston ato he ra Es ap tes
+Wo AEE Noy nl commands creme co coves
+5 Working ash with edt rot hor coe) LE an a ate
+5 Global search and command pete. ET yy © ot ca rin bo
+Light/dark theme and responsive design.
+5 Setiogs and user rfl
+Bis Be ri A : © Phase 3: Core Modules (nti) Wek 6-5
+Norking export and bcp. © Phase 1 implementation Checklist A
+© Automated tests for core functionality. 1 vu - WE
+O setup project structure and environment. by 2 oa » a No -
+© oworsconteprses © Confiredotabose and migaions. ahs UN
+J eT Be Pe evi geen © Buildcore data models (users, projects, tasks, notes) a
+aera rl © mplomentrojct and ask management (CRUD) CE ey re
+OD Add global search and command palette. Add remaining modules and integrations.
+© Architecture Recommendation © Add light/dark theme and responsive design. 2 Guaarine
+O Create export and backup functionality. 3. ShioldBoard.
+— © wie ovomate ets for care features. AEE
+i . 0 Update documentation (README, ARCHITECTURE, etc.). 8 eenipcy
+[Ep—
+© ech stack (Recommended) @ Phases: Hardening and Release Wes 12:16
+nit |[|ommsmtes | [Rilo | asm | | Prema pects peters vie Fp a
+rr pre | (eal | mcs
+Daabose Poses oe Site for ol de) : eames
+sing Taig css
+oma oma
+[or ——— Questions Before Stating
+ET Q J
+Modul monitor h st ls This kgs development Rr ae ak eo i?
+§) mn mt mi out am dai ei en
+NexDesk DLAs bot ontapecalChe soto Stine Fo (om | fe

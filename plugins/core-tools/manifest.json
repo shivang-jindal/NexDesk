@@ -1,0 +1,8 @@
+{
+  "name": "core-tools",
+  "version": "1.0.0",
+  "description": "Built-in core tools for NexDesk: projects, tasks, notes, calendar, search, vault, sustainability, backups",
+  "entryPoint": "index.js",
+  "enabled": true,
+  "config": {}
+}

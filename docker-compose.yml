@@ -1,0 +1,124 @@
+# docker-compose.yml — NexDesk with Ollama for local AI
+version: '3.8'
+
+services:
+  # Main NexDesk application
+  nexdesk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nexdesk
+    ports:
+      - "3456:3456"
+    volumes:
+      - nexdesk-data:/app/data
+      - nexdesk-plugins:/app/plugins
+      - nexdesk-models:/app/models
+      # For development, mount source code
+      # - ./server:/app/server
+      # - ./public:/app/public
+      # - ./plugins:/app/plugins
+    environment:
+      - NODE_ENV=production
+      - PORT=3456
+      # Database path (inside container)
+      # - DB_PATH=/app/data/nexdesk.db
+    restart: unless-stopped
+    depends_on:
+      - ollama
+    networks:
+      - nexdesk-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3456/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Ollama for local LLM inference
+  ollama:
+    image: ollama/ollama:latest
+    container_name: nexdesk-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+      - OLLAMA_ORIGINS=*
+    restart: unless-stopped
+    networks:
+      - nexdesk-network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    # For CPU-only, remove deploy section above
+    # For Apple Silicon, use: ollama/ollama:latest
+
+  # Optional: LM Studio alternative (if preferred over Ollama)
+  # lmstudio:
+  #   image: ghcr.io/lmstudio-ai/lmstudio:latest
+  #   container_name: nexdesk-lmstudio
+  #   ports:
+  #     - "1234:1234"
+  #   volumes:
+  #     - lmstudio-data:/root/.cache/lmstudio
+  #   environment:
+  #     - LMSTUDIO_HOST=0.0.0.0
+  #   restart: unless-stopped
+  #   networks:
+  #     - nexdesk-network
+
+  # Optional: Nginx reverse proxy with SSL
+  # nginx:
+  #   image: nginx:alpine
+  #   container_name: nexdesk-nginx
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  #     - ./certs:/etc/nginx/certs:ro
+  #   depends_on:
+  #     - nexdesk
+  #   restart: unless-stopped
+  #   networks:
+  #     - nexdesk-network
+
+  # Optional: PostgreSQL for production (instead of SQLite)
+  # postgres:
+  #   image: postgres:16-alpine
+  #   container_name: nexdesk-postgres
+  #   environment:
+  #     - POSTGRES_DB=nexdesk
+  #     - POSTGRES_USER=nexdesk
+  #     - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+  #   volumes:
+  #     - postgres-data:/var/lib/postgresql/data
+  #   ports:
+  #     - "5432:5432"
+  #   restart: unless-stopped
+  #   networks:
+  #     - nexdesk-network
+
+volumes:
+  nexdesk-data:
+    driver: local
+  nexdesk-plugins:
+    driver: local
+  nexdesk-models:
+    driver: local
+  ollama-data:
+    driver: local
+  # lmstudio-data:
+  #   driver: local
+  # postgres-data:
+  #   driver: local
+
+networks:
+  nexdesk-network:
+    driver: bridge

@@ -1,0 +1,24 @@
+{
+  "name": "nexdesk",
+  "version": "1.0.0",
+  "description": "NexDesk — your AI-powered personal operating system. A local-first, modular office workstation: projects, notes, calendar, focus, sustainability, backups, developer vault, and Rhode, an AI assistant that works with cloud providers, local small models (Ollama / LM Studio), or fully offline.",
+  "type": "module",
+  "main": "server/index.js",
+  "bin": {
+    "nexdesk": "server/index.js"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.22.3",
+    "onnxruntime-node": "^1.31.1",
+    "ws": "^8.23.1"
+  }
+}

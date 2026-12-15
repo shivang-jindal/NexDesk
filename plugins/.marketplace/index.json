@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "updated": 1796560353951,
+  "plugins": [
+    {
+      "name": "ai-tools",
+      "version": "1.0.0",
+      "description": "AI-powered tools: summarize, explain code, generate tasks, analyze sentiment, translate",
+      "tags": [],
+      "tools": [
+        "ai_summarize",
+        "ai_explain_code",
+        "ai_generate_tasks",
+        "ai_analyze_sentiment",
+        "ai_translate",
+        "ai_review_text"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "core-tools",
+      "version": "1.0.0",
+      "description": "Built-in core tools for NexDesk: projects, tasks, notes, calendar, search, vault, sustainability, backups",
+      "tags": [],
+      "tools": [
+        "create_project",
+        "list_projects",
+        "update_project",
+        "delete_project",
+        "create_task",
+        "list_tasks",
+        "update_task",
+        "delete_task",
+        "create_note",
+        "list_notes",
+        "update_note",
+        "delete_note",
+        "create_event",
+        "list_events",
+        "update_event",
+        "delete_event",
+        "search_workspace",
+        "log_sustainability",
+        "get_sustainability",
+        "create_backup",
+        "list_backups",
+        "vault_add",
+        "vault_list",
+        "vault_get",
+        "vault_update",
+        "vault_delete",
+        "get_settings",
+        "set_settings"
+      ],
+      "dependencies": []
+    }
+  ]
+}

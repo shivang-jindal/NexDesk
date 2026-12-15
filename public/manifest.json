@@ -1,0 +1,45 @@
+{
+  "name": "NexDesk",
+  "short_name": "NexDesk",
+  "description": "Your AI-powered personal operating system - local-first productivity workspace",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%233b82f6' width='100' height='100' rx='20'/><path fill='white' d='M30 60 L50 20 L70 60 M30 60 L50 40 L70 60 M30 60 L50 20 L50 40 L50 60'/></svg>",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["productivity", "utilities", "developer-tools"],
+  "shortcuts": [
+    {
+      "name": "New Task",
+      "short_name": "Task",
+      "description": "Create a new task",
+      "url": "/#tasks",
+      "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='M12 4v16m8-8H4'/></svg>" }]
+    },
+    {
+      "name": "Ask Rhode",
+      "short_name": "Chat",
+      "description": "Chat with Rhode AI",
+      "url": "/#chat",
+      "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z'/></svg>" }]
+    },
+    {
+      "name": "Search",
+      "short_name": "Search",
+      "description": "Search workspace",
+      "url": "/#search",
+      "icons": [{ "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='white' d='M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z'/></svg>" }]
+    }
+  ],
+  "screenshots": [],
+  "prefer_related_applications": false
+}

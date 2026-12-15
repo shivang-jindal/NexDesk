@@ -1,0 +1,8 @@
+{
+  "name": "ai-tools",
+  "version": "1.0.0",
+  "description": "AI-powered tools: summarize, explain code, generate tasks, analyze sentiment, translate",
+  "entryPoint": "index.js",
+  "enabled": true,
+  "config": {}
+}
