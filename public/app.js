@@ -78,7 +78,7 @@ const viewTitles = {
   llm: 'Local LLM',
   agents: 'AI Agents',
   marketplace: 'Plugin Marketplace',
-  workflows: 'AI Agent Workflows',
+  workflows: 'Workflows',
   nlQuery: 'Natural Language Query',
   focus: 'Focus Mode',
   palette: 'Smart Command Palette',

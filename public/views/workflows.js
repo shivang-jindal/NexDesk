@@ -1,4 +1,4 @@
-// views/workflows.js — AI Agent Workflow Builder
+// views/workflows.js — AI Agent Workflows (form/template-based, no graph editor)
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -17,8 +17,8 @@ export async function renderWorkflows(container) {
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h2 class="text-2xl font-bold text-slate-900 dark:text-white">AI Agent Workflows</h2>
-            <p class="text-slate-500 dark:text-slate-400 mt-1">Create, run and inspect AI agent workflows built from real node executors</p>
+            <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Workflows</h2>
+            <p class="text-slate-500 dark:text-slate-400 mt-1">Create workflows from templates or a short form, run them, and inspect results. Node graphs are executed by the server; there is no visual node-graph editor.</p>
           </div>
           <div class="flex gap-3">
             <button id="new-workflow-btn" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium text-sm flex items-center gap-2">
@@ -38,7 +38,7 @@ export async function renderWorkflows(container) {
       </div>
     `;
 
-    bindEvents(workflows, templates);
+    bindEvents(workflows, templates, nodeTypes);
 
   } catch (err) {
     console.error('Workflows error:', err);
@@ -100,7 +100,7 @@ function formatDate(ts) {
   return d.toLocaleDateString();
 }
 
-function bindEvents(workflows, templates) {
+function bindEvents(workflows, templates, nodeTypes = []) {
   const grid = document.getElementById('workflows-grid');
   const newBtn = document.getElementById('new-workflow-btn');
   const firstBtn = document.getElementById('first-workflow-btn');
@@ -147,7 +147,7 @@ function bindEvents(workflows, templates) {
 
   templatesBtn?.addEventListener('click', () => {
     if (!templates.length) return toast.info('No workflow templates are available');
-    Modal.open(templatesModalHTML(templates), { title: 'Workflow Templates', size: 'lg' });
+    Modal.open(templatesModalHTML(templates, nodeTypes), { title: 'Workflow Templates', size: 'lg' });
     document.querySelectorAll('.template-card').forEach(card => {
       card.addEventListener('click', async () => {
         const template = templates.find(t => t.id === card.dataset.template);
@@ -231,6 +231,7 @@ function workflowFormHTML(workflow) {
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
         <textarea name="description" rows="3" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="What does this workflow do?">${workflow?.description || ''}</textarea>
       </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">This form edits the name and description only. Node graphs are created from templates; there is no drag-and-drop node editor.</p>
       <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
         <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
         <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">${isEdit ? 'Save Changes' : 'Create Workflow'}</button>
@@ -239,7 +240,8 @@ function workflowFormHTML(workflow) {
   `;
 }
 
-function templatesModalHTML(templates) {
+function templatesModalHTML(templates, nodeTypes = []) {
+  const supported = nodeTypes.filter(node => node.supported).length;
   return `
     <div class="space-y-4">
       <p class="text-slate-600 dark:text-slate-400">Choose a template to start with:</p>
@@ -252,8 +254,10 @@ function templatesModalHTML(templates) {
           </button>
         `).join('')}
       </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">${supported} of ${nodeTypes.length} node types have real executors; a workflow containing an unsupported node fails with a clear error instead of pretending to run.</p>
       <div class="flex justify-end pt-4 border-t border-slate-200 dark:border-slate-700">
         <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
       </div>
-    `;
+    </div>
+  `;
 }

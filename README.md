@@ -14,7 +14,7 @@ A local-first, modular office workstation that combines development tools, acade
 - **Backups** — Real SQLite snapshots, JSON exports and Markdown exports written to disk, with download/delete, restore, retention pruning and an automated schedule
 - **Data portability** — Full JSON export/import, AES-256-GCM encrypted exports, and a guarded workspace reset
 - **Focus Mode** — Server-synced Pomodoro sessions with pause/resume/skip, per-phase countdowns, ambient noise playback, streaks and a 7-day analytics chart
-- **AI Workflows** — Node-based workflow engine with real executors (triggers, AI actions, logic, data, output) and honest failures for unsupported nodes
+- **AI Workflows** — Node-based workflow engine with real executors (triggers, AI actions, logic, data, output) and honest failures for unsupported nodes; workflows are created from templates and edited through a form (there is no visual node-graph editor)
 - **Plugin Marketplace** — Install, configure, enable/disable and uninstall plugins from local packages
 
 ### AI Assistant (Rhode)
