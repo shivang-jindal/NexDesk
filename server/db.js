@@ -229,6 +229,13 @@ class DB {
     this.ensureColumn('sessions', 'vault_unlocked', 'INTEGER DEFAULT 0');
     this.ensureColumn('plugins', 'source', "TEXT DEFAULT 'builtin'");
 
+    // Tool rows were historically re-inserted on every plugin reload, creating
+    // duplicates. Keep the oldest row per (plugin, name) and prevent repeats.
+    this.db.exec(`
+      DELETE FROM tools WHERE id NOT IN (SELECT MIN(id) FROM tools GROUP BY plugin_id, name);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tools_plugin_name ON tools(plugin_id, name);
+    `);
+
     // seed demo projects
     const projCount = this.db.prepare('SELECT COUNT(*) c FROM projects').get().c;
     if (projCount === 0) {

@@ -225,6 +225,8 @@ class ToolRegistry {
       }
     }
 
+    // Re-registering a plugin must not duplicate its tool rows on every reload.
+    db.prepare('DELETE FROM tools WHERE plugin_id = ?').run(pluginId);
     for (const tool of pluginTools) {
       const handlerKey = typeof tool.handler === 'function' ? `__inline__${tool.name}` : tool.handler;
       db.prepare('INSERT OR REPLACE INTO tools (plugin_id, name, description, schema, handler) VALUES (?,?,?,?,?)')

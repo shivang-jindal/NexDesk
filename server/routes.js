@@ -385,9 +385,16 @@ export function registerRoutes(app) {
     await tools.loadAll();
     res.json({ ok: true });
   });
-  app.patch('/api/plugins/:name/config', optionalAuth, (req, res) => {
+  app.patch('/api/plugins/:name/config', optionalAuth, async (req, res) => {
     try {
-      res.json(tools.setPluginConfig(req.params.name, req.body.config));
+      const result = tools.setPluginConfig(req.params.name, req.body.config);
+      // Apply the saved config to the running registry, not just the DB row.
+      try {
+        await tools.loadAll();
+      } catch (error) {
+        return res.status(500).json({ error: `Config saved, but the plugin registry failed to reload: ${error.message}` });
+      }
+      res.json(result);
     } catch (e) {
       res.status(400).json({ error: e.message });
     }
