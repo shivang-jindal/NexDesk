@@ -2,6 +2,13 @@
 // Pomodoro timer, ambient sounds, distraction blocking, session analytics.
 // Kept free of the app-wide DB import so it can be unit-tested against a temp DB.
 import { randomBytes } from 'node:crypto';
+import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// The shipped audio lives next to the frontend; tests can inject another folder.
+export const DEFAULT_SOUNDS_DIR = path.join(__dirname, '..', 'public', 'sounds');
 
 // Focus session types
 export const SESSION_TYPES = {
@@ -12,12 +19,13 @@ export const SESSION_TYPES = {
   custom: { name: 'Custom', workDuration: 25 * 60, breakDuration: 5 * 60, cycles: 1 },
 };
 
-// Ambient sound types
+// Ambient sound types. An entry is only offered when its file exists on disk;
+// the generated WAVs come from scripts/generate-sounds.mjs.
 export const AMBIENT_SOUNDS = {
   none: { name: 'None', file: null, volume: 0 },
-  white_noise: { name: 'White Noise', file: '/sounds/white-noise.mp3', volume: 0.3 },
-  pink_noise: { name: 'Pink Noise', file: '/sounds/pink-noise.mp3', volume: 0.3 },
-  brown_noise: { name: 'Brown Noise', file: '/sounds/brown-noise.mp3', volume: 0.3 },
+  white_noise: { name: 'White Noise', file: '/sounds/white-noise.wav', volume: 0.3 },
+  pink_noise: { name: 'Pink Noise', file: '/sounds/pink-noise.wav', volume: 0.3 },
+  brown_noise: { name: 'Brown Noise', file: '/sounds/brown-noise.wav', volume: 0.3 },
   rain: { name: 'Rain', file: '/sounds/rain.mp3', volume: 0.4 },
   thunderstorm: { name: 'Thunderstorm', file: '/sounds/thunderstorm.mp3', volume: 0.4 },
   ocean_waves: { name: 'Ocean Waves', file: '/sounds/ocean-waves.mp3', volume: 0.4 },
@@ -35,17 +43,18 @@ export const AMBIENT_SOUNDS = {
 const UPDATABLE_FIELDS = new Set(['notes', 'ambient_sound', 'sound_volume']);
 const MAX_PHASE_SECONDS = 24 * 60 * 60;
 
-export function createFocusManager({ database, now = () => Date.now() } = {}) {
+export function createFocusManager({ database, now = () => Date.now(), soundsDir = DEFAULT_SOUNDS_DIR } = {}) {
   if (!database) throw new Error('database is required');
-  const manager = new FocusManager({ database, now });
+  const manager = new FocusManager({ database, now, soundsDir });
   manager.initTables();
   return manager;
 }
 
 class FocusManager {
-  constructor({ database, now }) {
+  constructor({ database, now, soundsDir }) {
     this.database = database;
     this.now = now;
+    this.soundsDir = soundsDir;
     this.timers = new Map(); // sessionId -> timeout
   }
 
@@ -158,6 +167,11 @@ class FocusManager {
     if (!Number.isFinite(longBreakDuration) || longBreakDuration < 0 || longBreakDuration > MAX_PHASE_SECONDS) throw new Error('longBreakDuration must be between 0 and 86400 seconds');
     if (!Number.isInteger(cycles) || cycles < 1 || cycles > 100) throw new Error('cycles must be an integer between 1 and 100');
 
+    const ambientSound = options.ambientSound || 'none';
+    if (!this.isSoundAvailable(ambientSound)) {
+      throw new Error(`Ambient sound is not available: ${ambientSound}`);
+    }
+
     // Break-only session types start in the break phase instead of a zero-length work phase.
     const phase = workDuration === 0 ? (sessionType === 'long_break' ? 'long_break' : 'break') : 'work';
     const startedAt = this.now();
@@ -170,7 +184,7 @@ class FocusManager {
       currentCycle: 1,
       phase,
       startedAt,
-      ambientSound: options.ambientSound || 'none',
+      ambientSound,
       soundVolume: Number(options.soundVolume) || 0.3,
       distractionsBlocked: 0,
       notes: options.notes || '',
@@ -408,12 +422,29 @@ class FocusManager {
   }
 
   // ---- Ambient sounds ----
+  // Only sounds whose file is actually present are advertised: a stored choice
+  // that can never play would be a lie.
+  soundPath(soundId) {
+    const sound = AMBIENT_SOUNDS[soundId];
+    if (!sound?.file) return null;
+    return path.join(this.soundsDir, path.basename(sound.file));
+  }
+
+  isSoundAvailable(soundId) {
+    if (soundId === 'none') return true;
+    const file = this.soundPath(soundId);
+    return !!file && existsSync(file);
+  }
+
   getSounds() {
-    return Object.entries(AMBIENT_SOUNDS).map(([id, sound]) => ({ id, ...sound }));
+    return Object.entries(AMBIENT_SOUNDS)
+      .filter(([id]) => this.isSoundAvailable(id))
+      .map(([id, sound]) => ({ id, name: sound.name, file: sound.file, volume: sound.volume }));
   }
 
   async setSound(sessionId, soundId, volume) {
-    if (!AMBIENT_SOUNDS[soundId]) return null;
+    if (!this.isSoundAvailable(soundId)) return null;
+    if (!(await this.getSession(sessionId))) return null;
     await this.updateSession(sessionId, { ambient_sound: soundId, sound_volume: Number(volume) || AMBIENT_SOUNDS[soundId].volume || 0.3 });
     return AMBIENT_SOUNDS[soundId];
   }

@@ -13,7 +13,7 @@ A local-first, modular office workstation that combines development tools, acade
 - **Developer Vault** — Encrypted storage for SSH keys, API tokens, certificates, passwords; unlock is per login session and secrets are encrypted with the master password
 - **Backups** — Real SQLite snapshots, JSON exports and Markdown exports written to disk, with download/delete, restore, retention pruning and an automated schedule
 - **Data portability** — Full JSON export/import, AES-256-GCM encrypted exports, and a guarded workspace reset
-- **Focus Mode** — Server-synced Pomodoro sessions with pause/resume/skip, per-phase countdowns, streaks and a 7-day analytics chart
+- **Focus Mode** — Server-synced Pomodoro sessions with pause/resume/skip, per-phase countdowns, ambient noise playback, streaks and a 7-day analytics chart
 - **AI Workflows** — Node-based workflow engine with real executors (triggers, AI actions, logic, data, output) and honest failures for unsupported nodes
 - **Plugin Marketplace** — Install, configure, enable/disable and uninstall plugins from local packages
 
@@ -88,7 +88,8 @@ NexDesk/
 ├── models/
 │   └── embedding/       # Local ONNX model (all-MiniLM-L6-v2)
 ├── scripts/
-│   └── download-model.mjs  # Download embedding model
+│   ├── download-model.mjs  # Download embedding model
+│   └── generate-sounds.mjs # Regenerate the ambient WAV files in public/sounds/
 ├── test/
 │   ├── basic.test.js         # Database + utility unit tests
 │   ├── integration.test.js   # Schema-level integration tests

@@ -7,11 +7,12 @@ const toast = new Toast();
 
 export async function renderFocus(container) {
   try {
-    const [sessionTypes, stats, recentSessions, analytics] = await Promise.all([
+    const [sessionTypes, stats, recentSessions, analytics, sounds] = await Promise.all([
       api.getFocusSessionTypes(),
       api.getFocusStats(),
       api.getFocusSessions({ limit: 10 }),
       api.getFocusAnalytics(7).catch(() => []),
+      api.getFocusSounds().catch(() => []),
     ]);
 
     const currentRow = recentSessions.find(s => s.status === 'active' || s.status === 'paused') || null;
@@ -72,7 +73,7 @@ export async function renderFocus(container) {
       </div>
     `;
 
-    bindEvents(sessionTypes, currentSession);
+    bindEvents(sessionTypes, currentSession, sounds);
 
   } catch (err) {
     console.error('Focus error:', err);
@@ -211,17 +212,20 @@ function formatDate(ts) {
   return d.toLocaleDateString();
 }
 
-function bindEvents(sessionTypes, currentSession) {
+function bindEvents(sessionTypes, currentSession, sounds = []) {
   const container = document.getElementById('view-container');
   const activeContainer = document.getElementById('active-session-container');
   const activeSession = document.getElementById('active-session');
   const newBtn = document.getElementById('new-session-btn');
+  const playableSounds = sounds.filter(sound => sound.id !== 'none');
 
   let active = null;   // latest server session
   let endsAt = null;   // local deadline derived from the server's remainingMs
   let tickTimer = null;
   let syncTimer = null;
   let syncing = false;
+  let audio = null;
+  let soundMuted = false;
 
   const stopTimers = () => {
     if (tickTimer) clearInterval(tickTimer);
@@ -229,9 +233,51 @@ function bindEvents(sessionTypes, currentSession) {
     tickTimer = syncTimer = null;
   };
 
+  const soundFor = (id) => playableSounds.find(sound => sound.id === id);
+  const stopAudio = () => {
+    if (audio) {
+      audio.pause();
+      audio.src = '';
+      audio = null;
+    }
+  };
+  const updateSoundButton = () => {
+    const btn = document.getElementById('sound-btn');
+    if (btn) btn.textContent = audio && !audio.paused ? 'Mute' : 'Play sound';
+  };
+  const ensureAudio = () => {
+    if (!active || active.ambient_sound === 'none') return null;
+    const entry = soundFor(active.ambient_sound);
+    if (!entry) return null;
+    if (!audio) {
+      audio = new Audio(entry.file);
+      audio.loop = true;
+      audio.volume = Math.min(1, Math.max(0, Number(active.sound_volume) || entry.volume || 0.3));
+    }
+    return audio;
+  };
+  const playAudio = async () => {
+    if (soundMuted) return;
+    const el = ensureAudio();
+    if (!el) return;
+    try {
+      await el.play();
+    } catch {
+      toast.info('The browser blocked autoplay. Use the sound button to start it.');
+    }
+    updateSoundButton();
+  };
+  const pauseAudio = () => {
+    audio?.pause();
+    updateSoundButton();
+  };
+
+  // Leaving the view must not leave ambient audio running in the background.
+  window.addEventListener('hashchange', stopAudio, { once: true });
+
   const openForm = (initialType = 'pomodoro') => {
     const type = sessionTypes[initialType] ? initialType : 'pomodoro';
-    Modal.open(sessionFormHTML(type, sessionTypes[type]), { title: 'Start Focus Session', size: 'lg' });
+    Modal.open(sessionFormHTML(type, sessionTypes[type], playableSounds), { title: 'Start Focus Session', size: 'lg' });
     setTimeout(() => {
       const form = document.getElementById('focus-session-form');
       if (!form) return;
@@ -251,6 +297,8 @@ function bindEvents(sessionTypes, currentSession) {
           breakDuration: parseInt(fd.get('breakDuration'), 10) * 60,
           cycles: parseInt(fd.get('cycles'), 10),
           notes: fd.get('notes'),
+          ambientSound: fd.get('ambientSound') || 'none',
+          soundVolume: Number(fd.get('soundVolume') ?? 0.3),
         };
         try {
           const session = await api.startFocusSession(data);
@@ -278,6 +326,8 @@ function bindEvents(sessionTypes, currentSession) {
     endsAt = Date.now() + Math.max(0, session.remainingMs ?? 0);
     activeContainer.classList.remove('hidden');
     renderActive();
+    if (session.status === 'paused') pauseAudio();
+    else playAudio();
     stopTimers();
     tickTimer = setInterval(tick, 1000);
     syncTimer = setInterval(syncSession, 5000);
@@ -293,6 +343,8 @@ function bindEvents(sessionTypes, currentSession) {
       const phaseChanged = fresh.phase !== active.phase || fresh.current_cycle !== active.current_cycle;
       active = fresh;
       endsAt = Date.now() + Math.max(0, fresh.remainingMs ?? 0);
+      if (fresh.status === 'paused') pauseAudio();
+      else if (!soundMuted && (!audio || audio.paused)) playAudio();
       if (phaseChanged) {
         renderActive();
         toast.info(`Now: ${phaseLabel(fresh.phase)}`);
@@ -323,12 +375,17 @@ function bindEvents(sessionTypes, currentSession) {
     if (leftMs <= 0) syncSession();
   }
 
+  function soundLabel(id) {
+    if (!id || id === 'none') return 'None';
+    return soundFor(id)?.name || id;
+  }
+
   function updateMeta() {
     const meta = document.getElementById('active-session-meta');
     if (meta && active) {
       meta.innerHTML = `
         <span>Cycle ${active.current_cycle}/${active.cycles}</span>
-        <span>Sound: ${active.ambient_sound || 'None'}</span>
+        <span>Sound: ${soundLabel(active.ambient_sound)}</span>
         <span class="capitalize">${active.status}</span>
       `;
     }
@@ -358,10 +415,11 @@ function bindEvents(sessionTypes, currentSession) {
           <button id="skip-btn" class="px-6 py-3 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-xl font-medium text-lg">Skip</button>
           <button id="complete-btn" class="px-6 py-3 bg-primary-100 dark:bg-primary-900/30 hover:bg-primary-200 dark:hover:bg-primary-800 rounded-xl font-medium text-lg text-primary-700 dark:text-primary-300">Complete</button>
           <button id="cancel-btn" class="px-6 py-3 bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-800 rounded-xl font-medium text-lg text-red-600 dark:text-red-400">Cancel</button>
+          ${active.ambient_sound && active.ambient_sound !== 'none' && soundFor(active.ambient_sound) ? '<button id="sound-btn" class="px-6 py-3 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 rounded-xl font-medium text-lg">Play sound</button>' : ''}
         </div>
         <div class="flex items-center justify-center gap-6 text-sm text-slate-500 dark:text-slate-400" id="active-session-meta">
           <span>Cycle ${active.current_cycle}/${active.cycles}</span>
-          <span>Sound: ${active.ambient_sound || 'None'}</span>
+          <span>Sound: ${soundLabel(active.ambient_sound)}</span>
           <span class="capitalize">${active.status}</span>
         </div>
       </div>
@@ -408,10 +466,22 @@ function bindEvents(sessionTypes, currentSession) {
         toast.error(err.message);
       }
     });
+
+    document.getElementById('sound-btn')?.addEventListener('click', () => {
+      if (audio && !audio.paused) {
+        soundMuted = true;
+        pauseAudio();
+      } else {
+        soundMuted = false;
+        playAudio();
+      }
+    });
+    updateSoundButton();
   }
 
   function finish() {
     stopTimers();
+    stopAudio();
     active = null;
     endsAt = null;
     activeContainer.classList.add('hidden');
@@ -439,9 +509,10 @@ function formatClock(totalSeconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function sessionFormHTML(type, config) {
+function sessionFormHTML(type, config, sounds = []) {
   const types = ['pomodoro', 'short_break', 'long_break', 'deep_work', 'custom'];
   const labels = { pomodoro: 'Pomodoro (25/5)', short_break: 'Short Break (5min)', long_break: 'Long Break (15min)', deep_work: 'Deep Work (90/20)', custom: 'Custom' };
+  const hasSounds = sounds.length > 0;
   return `
     <form id="focus-session-form" class="space-y-4">
       <div>
@@ -466,10 +537,16 @@ function sessionFormHTML(type, config) {
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ambient Sound</label>
-        <select name="ambientSound" disabled class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed outline-none">
-          <option value="none">None</option>
-        </select>
-        <p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Sound playback is not available: NexDesk does not ship audio files yet, so a stored sound choice would never play.</p>
+        <div class="flex gap-3">
+          <select name="ambientSound" ${hasSounds ? '' : 'disabled'} class="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg ${hasSounds ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'} focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+            <option value="none">None</option>
+            ${sounds.map(sound => `<option value="${sound.id}">${sound.name}</option>`).join('')}
+          </select>
+          ${hasSounds ? `<input type="range" name="soundVolume" min="0" max="1" step="0.05" value="0.3" aria-label="Sound volume" class="w-28 self-center">` : ''}
+        </div>
+        ${hasSounds
+          ? '<p class="text-xs text-slate-500 dark:text-slate-400 mt-1">The sound loops during the session and pauses with the timer.</p>'
+          : '<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Sound playback is not available: no ambient audio files are installed.</p>'}
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Notes</label>

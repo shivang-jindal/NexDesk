@@ -2,7 +2,13 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { DatabaseSync } from 'node:sqlite';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createFocusManager } from '../server/focus-core.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe('Focus engine', () => {
   let db;
@@ -122,5 +128,39 @@ describe('Focus engine', () => {
     assert.ok(analytics[0].total_work_time >= 40000);
     const stats = await manager.getStats(1);
     assert.ok(stats.completedSessions >= 1);
+  });
+
+  it('only advertises ambient sounds whose files exist and validates the choice', async () => {
+    const soundsRoot = mkdtempSync(path.join(tmpdir(), 'nexdesk-sounds-'));
+    writeFileSync(path.join(soundsRoot, 'white-noise.wav'), 'RIFF-test-data');
+    const mgr = createFocusManager({ database: db, now: () => now, soundsDir: soundsRoot });
+    try {
+      assert.deepStrictEqual(mgr.getSounds().map(sound => sound.id), ['none', 'white_noise']);
+      await assert.rejects(() => mgr.startSession(1, { ambientSound: 'rain' }), /not available/);
+
+      const session = await mgr.startSession(1, { ambientSound: 'white_noise', soundVolume: 0.5 });
+      assert.strictEqual(session.ambient_sound, 'white_noise');
+      assert.strictEqual(session.sound_volume, 0.5);
+
+      const changed = await mgr.setSound(session.id, 'white_noise', 0.25);
+      assert.strictEqual(changed.name, 'White Noise');
+      assert.strictEqual((await mgr.getSession(session.id)).sound_volume, 0.25);
+
+      assert.strictEqual(await mgr.setSound(session.id, 'rain'), null);
+      assert.strictEqual(await mgr.setSound('missing-session', 'white_noise'), null);
+    } finally {
+      rmSync(soundsRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('ships valid WAV files for the default ambient catalog', () => {
+    const defaultManager = createFocusManager({ database: db, now: () => now });
+    const playable = defaultManager.getSounds().filter(sound => sound.id !== 'none');
+    assert.ok(playable.length >= 3, 'expected at least white, pink and brown noise');
+    for (const sound of playable) {
+      const file = path.join(__dirname, '..', 'public', sound.file.replace(/^\//, ''));
+      assert.ok(existsSync(file), `missing shipped sound ${file}`);
+      assert.strictEqual(readFileSync(file).subarray(0, 4).toString(), 'RIFF');
+    }
   });
 });
