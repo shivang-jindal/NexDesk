@@ -5,13 +5,97 @@ import { Toast } from '../components/Toast.js';
 
 const toast = new Toast();
 
+const COMMAND_CATEGORIES = {
+  navigation: { name: 'Navigation', icon: 'compass' },
+  action: { name: 'Actions', icon: 'zap' },
+  workflow: { name: 'Workflows', icon: 'git-branch' },
+  ai: { name: 'AI', icon: 'brain' },
+  system: { name: 'System', icon: 'settings' },
+  custom: { name: 'Custom', icon: 'plus-circle' },
+};
+
+const categoryColors = {
+  navigation: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+  action: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
+  workflow: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+  ai: 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400',
+  system: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-400',
+  custom: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+};
+
+const actionIcons = {
+  navigate: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>',
+  modal: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>',
+  tool: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/></svg>',
+  workflow_run: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l4-4a4 4 0 00-5.656-5.656l-4 4a4 4 0 005.656 5.656l4-4a4 4 0 00-5.656-5.656z"/></svg>',
+  new_chat: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>',
+  theme_toggle: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>',
+  theme_set: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>',
+  logout: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>',
+};
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function applyThemeChoice(value) {
+  localStorage.setItem('theme', value);
+  const resolved = value === 'system'
+    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    : value;
+  document.documentElement.classList.toggle('dark', resolved === 'dark');
+}
+
+// Built-in palette actions are instructions returned by the server; the
+// frontend is what actually navigates, switches theme or signs out.
+function applyResult(result) {
+  if (!result || typeof result !== 'object') return;
+  switch (result.type) {
+    case 'navigate':
+      if (result.target) location.hash = result.target;
+      break;
+    case 'modal':
+      toast.info(`"${result.modal}" is opened from its own view, not from this palette.`);
+      break;
+    case 'theme_toggle':
+      applyThemeChoice(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+      break;
+    case 'theme_set':
+      applyThemeChoice(result.value || 'system');
+      break;
+    case 'logout':
+      api.clearSession();
+      localStorage.clear();
+      location.reload();
+      break;
+    case 'new_chat':
+      location.hash = 'chat';
+      break;
+    case 'workflow_run':
+      toast.info('Pick a workflow to run on the Workflows page');
+      location.hash = 'workflows';
+      break;
+    case 'tool_result':
+      toast.success(`Tool "${result.tool}" finished`);
+      break;
+    case 'macro_result':
+      (result.results || []).forEach(step => applyResult(step.result));
+      break;
+    case 'chain_result':
+      (result.steps || []).forEach(step => applyResult(step.result));
+      break;
+    default:
+      break;
+  }
+}
+
 export async function renderPalette(container) {
   try {
-    const [categories, history] = await Promise.all([
-      api.getPaletteCategories(),
-      api.getPaletteHistory(20),
-    ]);
-
     container.innerHTML = `
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -103,102 +187,156 @@ export async function renderPalette(container) {
 
   } catch (err) {
     console.error('Palette error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load palette: ${err.message}</div>`;
+    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load palette: ${escapeHtml(err.message)}</div>`;
   }
 }
 
 function bindEvents() {
-  const container = document.getElementById('view-container');
   const searchInput = document.getElementById('palette-search');
   const categoryFilter = document.getElementById('category-filter');
   const commandsGrid = document.getElementById('commands-grid');
   const macrosGrid = document.getElementById('macros-grid');
   const chainsGrid = document.getElementById('chains-grid');
   const historyList = document.getElementById('history-list');
-  const categoryFilterSelect = document.getElementById('category-filter');
 
-  let allCommands = [];
-  let currentCategory = '';
+  let allEntries = [];
   let searchQuery = '';
+  let currentCategory = '';
+  let macroSteps = []; // command ids, in execution order
+  let chainSteps = []; // { commandId, args, condition }
+  let editingChainId = null;
+
+  const commandsOf = () => allEntries.filter(entry => entry.type === 'command');
+  const macrosOf = () => allEntries.filter(entry => entry.type === 'macro');
+  const chainsOf = () => allEntries.filter(entry => entry.type === 'chain');
+  const entryName = (id) => allEntries.find(entry => entry.id === id)?.name || id;
 
   // Load categories for filter
   api.getPaletteCategories().then(cats => {
-    categoryFilterSelect.innerHTML = '<option value="">All Categories</option>' + 
-      Object.entries(cats).map(([key, cat]) => `<option value="${key}">${cat.name}</option>`).join('');
-  });
+    categoryFilter.innerHTML = '<option value="">All Categories</option>' +
+      Object.entries(cats).map(([key, cat]) => `<option value="${escapeHtml(key)}">${escapeHtml(cat.name)}</option>`).join('');
+  }).catch(() => {});
 
-  // Load commands
-  async function loadCommands() {
+  async function loadAll() {
     try {
-      const results = await api.searchPaletteCommands(searchQuery, currentCategory, 100);
-      allCommands = results;
-      renderCommands(results);
-      updateCounts(results);
+      allEntries = await api.searchPaletteCommands(searchQuery, currentCategory, 200);
+      renderCommands(commandsOf());
+      renderAutomations(macrosGrid, macrosOf(), 'macro');
+      renderAutomations(chainsGrid, chainsOf(), 'chain');
+      updateCounts();
     } catch (err) {
       toast.error(err.message);
     }
   }
 
-  async function loadMacros() {
-    try {
-      // Macros would be loaded from a separate endpoint in a real implementation
-      // For now, we'll show them in the same list
-    } catch (err) {
-      console.error('Failed to load macros:', err);
-    }
-  }
-
-  async function loadChains() {
-    try {
-      // Chains would be loaded from a separate endpoint
-    } catch (err) {
-      console.error('Failed to load chains:', err);
-    }
-  }
-
   async function loadHistory() {
     try {
-      const history = await api.getPaletteHistory(20);
-      renderHistory(history);
+      renderHistory(await api.getPaletteHistory(20));
     } catch (err) {
       console.error('Failed to load history:', err);
     }
   }
 
+  function updateCounts() {
+    document.getElementById('command-count').textContent = `${commandsOf().length} commands`;
+    document.getElementById('macro-count').textContent = `${macrosOf().length} macros`;
+    document.getElementById('chain-count').textContent = `${chainsOf().length} chains`;
+  }
+
   function renderCommands(commands) {
-    commandsGrid.innerHTML = commands.filter(c => c.type === 'command').map(cmd => commandCard(cmd)).join('') || 
+    commandsGrid.innerHTML = commands.map(commandCard).join('') ||
       '<div class="col-span-full text-center text-slate-500 dark:text-slate-400 py-8">No commands found</div>';
-    
-    // Bind execute buttons
+
     commandsGrid.querySelectorAll('.execute-cmd').forEach(btn => {
       btn.addEventListener('click', async () => {
-        const cmdId = btn.dataset.id;
-        const cmd = allCommands.find(c => c.id === cmdId);
+        const cmd = allEntries.find(entry => entry.id === btn.dataset.id);
         if (!cmd) return;
-        
-        // Check if command needs args
+
         if (cmd.action?.argsPrompt) {
           const value = await Modal.prompt(cmd.action.argsPrompt, '', { title: `Execute: ${cmd.name}` });
           if (value === null) return;
-          executeCommand(cmdId, { [cmd.action.argsPrompt]: value });
+          executeCommand(cmd.id, { [cmd.action.argsPrompt]: value });
         } else if (cmd.action?.type === 'navigate') {
-          window.location.hash = cmd.action.target;
-        } else if (cmd.action?.type === 'modal') {
-          Modal.open(''); // Would open the specific modal
-          toast.info(`Would open ${cmd.action.modal}`);
+          location.hash = cmd.action.target;
         } else {
-          executeCommand(cmdId, {});
+          executeCommand(cmd.id, {});
         }
       });
     });
   }
 
-  function renderMacros(macros) {
-    // Implementation similar to commands
+  function automationCard(item, kind) {
+    const steps = kind === 'macro' ? (item.commands || []) : (item.steps || []);
+    const stepLabel = kind === 'macro'
+      ? `${steps.length} command${steps.length === 1 ? '' : 's'}`
+      : `${steps.length} step${steps.length === 1 ? '' : 's'}`;
+    const detail = kind === 'macro'
+      ? steps.map((id, index) => `${index + 1}. ${escapeHtml(entryName(id))}`).join(' → ')
+      : steps.map((step, index) => `${index + 1}. ${escapeHtml(entryName(step.commandId))}${step.condition ? ' (conditional)' : ''}`).join(' → ');
+
+    return `
+      <div class="bg-slate-50 dark:bg-slate-700/50 rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex flex-col" data-id="${escapeHtml(item.id)}">
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <h4 class="font-semibold text-slate-900 dark:text-white">${escapeHtml(item.name)}</h4>
+          <span class="text-xs px-2 py-0.5 rounded ${kind === 'macro' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'}">${kind}</span>
+        </div>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mb-2 flex-1">${escapeHtml(item.description || 'No description')}</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">${stepLabel}</p>
+        <p class="text-xs font-mono text-slate-400 dark:text-slate-500 mb-3 truncate" title="${escapeHtml(detail)}">${detail || 'No steps'}</p>
+        <div class="flex gap-2 pt-3 border-t border-slate-200 dark:border-slate-700">
+          <button class="run-automation flex-1 px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${escapeHtml(item.id)}" data-kind="${kind}">Run</button>
+          <button class="edit-automation px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${escapeHtml(item.id)}" data-kind="${kind}">Edit</button>
+          <button class="delete-automation px-3 py-1.5 text-sm text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20" data-id="${escapeHtml(item.id)}" data-kind="${kind}">Delete</button>
+        </div>
+      </div>
+    `;
   }
 
-  function renderChains(chains) {
-    // Implementation similar to commands
+  function renderAutomations(grid, items, kind) {
+    grid.innerHTML = items.map(item => automationCard(item, kind)).join('') ||
+      `<div class="col-span-full text-center text-slate-500 dark:text-slate-400 py-6">No ${kind}s yet. Create one with "New ${kind === 'macro' ? 'Macro' : 'Chain'}".</div>`;
+
+    grid.querySelectorAll('.run-automation').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const result = await api.executePaletteCommand(btn.dataset.id, {});
+          applyResult(result);
+          toast.success(`${kind === 'macro' ? 'Macro' : 'Chain'} executed`);
+          loadHistory();
+        } catch (err) {
+          toast.error(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    grid.querySelectorAll('.edit-automation').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = items.find(entry => entry.id === btn.dataset.id);
+        if (!item) return;
+        if (kind === 'macro') openMacroForm(item);
+        else openChainForm(item);
+      });
+    });
+
+    grid.querySelectorAll('.delete-automation').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const item = items.find(entry => entry.id === btn.dataset.id);
+        if (!item) return;
+        const confirmed = await Modal.confirm(`Delete ${kind} "${escapeHtml(item.name)}"? This cannot be undone.`, { title: `Delete ${kind === 'macro' ? 'Macro' : 'Chain'}`, variant: 'danger' });
+        if (!confirmed) return;
+        try {
+          if (kind === 'macro') await api.deletePaletteMacro(item.id);
+          else await api.deletePaletteChain(item.id);
+          toast.success(`${kind === 'macro' ? 'Macro' : 'Chain'} deleted`);
+          loadAll();
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+    });
   }
 
   function renderHistory(history) {
@@ -206,168 +344,147 @@ function bindEvents() {
       historyList.innerHTML = '<div class="p-8 text-center text-slate-500 dark:text-slate-400">No history yet</div>';
       return;
     }
-    
+
     historyList.innerHTML = history.map(h => `
-      <div class="p-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <span class="px-2 py-1 text-xs rounded ${h.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">${h.success ? 'Success' : 'Failed'}</span>
-          <span class="font-mono text-sm text-slate-900 dark:text-white">${h.commandId}</span>
-          <span class="text-sm text-slate-500 dark:text-slate-400">${new Date(h.executed_at).toLocaleString()}</span>
+      <div class="p-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="px-2 py-1 text-xs rounded shrink-0 ${h.success ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">${h.success ? 'Success' : 'Failed'}</span>
+          <span class="font-mono text-sm text-slate-900 dark:text-white truncate" title="${escapeHtml(h.commandId)}">${escapeHtml(entryName(h.commandId))}</span>
+          <span class="text-sm text-slate-500 dark:text-slate-400 shrink-0">${new Date(h.timestamp ?? h.executed_at).toLocaleString()}</span>
         </div>
-        <span class="text-xs text-slate-400">${h.duration_ms}ms</span>
+        <span class="text-xs text-slate-400 shrink-0">${h.duration ?? h.duration_ms ?? 0}ms</span>
       </div>
     `).join('');
   }
 
-  function updateCounts(commands) {
-    const cmdCount = commands.filter(c => c.type === 'command').length;
-    const macroCount = commands.filter(c => c.type === 'macro').length;
-    const chainCount = commands.filter(c => c.type === 'chain').length;
-    
-    document.getElementById('command-count').textContent = `${cmdCount} commands`;
-    document.getElementById('macro-count').textContent = `${macroCount} macros`;
-    document.getElementById('chain-count').textContent = `${chainCount} chains`;
-  }
-
   function commandCard(cmd) {
-    const categoryColors = {
-      navigation: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-      action: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
-      workflow: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-      ai: 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400',
-      system: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-400',
-      custom: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-    };
-
-    const actionIcons = {
-      navigate: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>',
-      modal: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>',
-      tool: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/></svg>',
-      workflow_run: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l4-4a4 4 0 00-5.656-5.656l-4 4a4 4 0 005.656 5.656l4-4a4 4 0 00-5.656-5.656z"/></svg>',
-      new_chat: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>',
-      theme_toggle: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>',
-      theme_set: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>',
-      logout: '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>',
-    };
-
     return `
-      <div class="command-card bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 hover:border-primary-300 dark:hover:border-primary-700 transition flex flex-col" data-id="${cmd.id}">
+      <div class="command-card bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-4 hover:border-primary-300 dark:hover:border-primary-700 transition flex flex-col" data-id="${escapeHtml(cmd.id)}">
         <div class="flex items-start justify-between mb-3">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 min-w-0">
             ${actionIcons[cmd.action?.type] || '<svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0"/></svg>'}
-            <h4 class="font-semibold text-slate-900 dark:text-white">${cmd.name}</h4>
+            <h4 class="font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(cmd.name)}</h4>
           </div>
-          <span class="text-xs px-2 py-0.5 rounded ${categoryColors[cmd.category] || categoryColors.custom}">${COMMAND_CATEGORIES[cmd.category]?.name || cmd.category}</span>
+          <span class="text-xs px-2 py-0.5 rounded shrink-0 ${categoryColors[cmd.category] || categoryColors.custom}">${COMMAND_CATEGORIES[cmd.category]?.name || escapeHtml(cmd.category)}</span>
         </div>
-        <p class="text-sm text-slate-500 dark:text-slate-400 mb-3 line-clamp-2 flex-1">${cmd.description || 'No description'}</p>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mb-3 line-clamp-2 flex-1">${escapeHtml(cmd.description || 'No description')}</p>
         <div class="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-700">
-          ${cmd.shortcut ? `<kbd class="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded text-xs font-mono text-slate-500">${cmd.shortcut}</kbd>` : ''}
-          <button class="execute-cmd px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${cmd.id}">Execute</button>
+          ${cmd.shortcut ? `<kbd class="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded text-xs font-mono text-slate-500">${escapeHtml(cmd.shortcut)}</kbd>` : ''}
+          <button class="execute-cmd px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${escapeHtml(cmd.id)}">Execute</button>
         </div>
       </div>
     `;
   }
 
-  const categoryColors = {
-    navigation: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-    action: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
-    workflow: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-    ai: 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400',
-    system: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-400',
-    custom: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  };
+  async function executeCommand(commandId, args) {
+    try {
+      const result = await api.executePaletteCommand(commandId, args);
+      applyResult(result);
+      toast.success('Command executed');
+      loadHistory();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
 
-  // Category filter
-  const COMMAND_CATEGORIES = {
-    navigation: { name: 'Navigation', icon: 'compass' },
-    action: { name: 'Actions', icon: 'zap' },
-    workflow: { name: 'Workflows', icon: 'git-branch' },
-    ai: { name: 'AI', icon: 'brain' },
-    system: { name: 'System', icon: 'settings' },
-    custom: { name: 'Custom', icon: 'plus-circle' },
-  };
+  // ---- Macro form ----
+  function renderMacroSteps() {
+    const list = document.getElementById('macro-steps');
+    if (!list) return;
+    list.innerHTML = macroSteps.length ? macroSteps.map((id, index) => `
+      <li class="flex items-center gap-2 p-2 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
+        <span class="text-xs text-slate-400 w-5 shrink-0">${index + 1}</span>
+        <span class="flex-1 text-sm text-slate-700 dark:text-slate-200 truncate">${escapeHtml(entryName(id))}</span>
+        <button type="button" class="macro-move-up px-1.5 py-0.5 text-xs border border-slate-300 dark:border-slate-600 rounded disabled:opacity-30" data-index="${index}" ${index === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" class="macro-move-down px-1.5 py-0.5 text-xs border border-slate-300 dark:border-slate-600 rounded disabled:opacity-30" data-index="${index}" ${index === macroSteps.length - 1 ? 'disabled' : ''}>↓</button>
+        <button type="button" class="macro-remove px-1.5 py-0.5 text-xs text-red-600 border border-red-200 dark:border-red-900/50 rounded" data-index="${index}">×</button>
+      </li>
+    `).join('') : '<li class="text-sm text-slate-500 dark:text-slate-400">No commands added yet.</li>';
 
-  // Search & filter
-  searchInput?.addEventListener('input', () => {
-    searchQuery = searchInput.value.trim();
-    loadCommands();
-  });
+    list.querySelectorAll('.macro-move-up').forEach(btn => btn.addEventListener('click', () => {
+      const index = Number(btn.dataset.index);
+      [macroSteps[index - 1], macroSteps[index]] = [macroSteps[index], macroSteps[index - 1]];
+      renderMacroSteps();
+    }));
+    list.querySelectorAll('.macro-move-down').forEach(btn => btn.addEventListener('click', () => {
+      const index = Number(btn.dataset.index);
+      [macroSteps[index + 1], macroSteps[index]] = [macroSteps[index], macroSteps[index + 1]];
+      renderMacroSteps();
+    }));
+    list.querySelectorAll('.macro-remove').forEach(btn => btn.addEventListener('click', () => {
+      macroSteps.splice(Number(btn.dataset.index), 1);
+      renderMacroSteps();
+    }));
+  }
 
-  categoryFilterSelect?.addEventListener('change', () => {
-    currentCategory = categoryFilterSelect.value;
-    loadCommands();
-  });
+  function openMacroForm(macro = null) {
+    macroSteps = macro ? [...(macro.commands || [])] : [];
+    const isEdit = !!macro;
+    Modal.open(`
+      <form id="macro-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name *</label>
+          <input type="text" name="name" required value="${escapeHtml(macro?.name || '')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
+          <textarea name="description" rows="2" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">${escapeHtml(macro?.description || '')}</textarea>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Commands (run top to bottom)</label>
+          <ol id="macro-steps" class="space-y-2 mb-2"></ol>
+          <div class="flex gap-2">
+            <select id="macro-command-select" class="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+              ${commandsOf().map(cmd => `<option value="${escapeHtml(cmd.id)}">${escapeHtml(cmd.name)}</option>`).join('')}
+            </select>
+            <button type="button" id="macro-add-step" class="px-4 py-2 bg-slate-100 dark:bg-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 dark:hover:bg-slate-600">Add</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Shortcut</label>
+            <input type="text" name="shortcut" value="${escapeHtml(macro?.shortcut || '')}" placeholder="⌘⇧M" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Icon</label>
+            <input type="text" name="icon" value="${escapeHtml(macro?.icon || '')}" placeholder="zap" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          </div>
+        </div>
+        <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-purple-600 hover:bg-purple-700">${isEdit ? 'Save Macro' : 'Create Macro'}</button>
+        </div>
+      </form>
+    `, { title: isEdit ? 'Edit Macro' : 'New Macro', size: 'lg' });
 
-  // New command button
-  document.getElementById('new-command-btn')?.addEventListener('click', () => {
-    openCommandForm();
-  });
-
-  // New macro button
-  document.getElementById('new-macro-btn')?.addEventListener('click', () => {
-    openMacroForm();
-  });
-
-  // New chain button
-  document.getElementById('new-chain-btn')?.addEventListener('click', () => {
-    openChainForm();
-  });
-
-  // Search input
-  searchInput?.addEventListener('input', () => {
-    clearTimeout(searchInput.debounceTimer);
-    searchInput.debounceTimer = setTimeout(() => {
-      searchQuery = searchInput.value.trim();
-      loadCommands();
-    }, 150);
-  });
-
-  // Category filter
-  categoryFilterSelect?.addEventListener('change', () => {
-    currentCategory = categoryFilterSelect.value;
-    loadCommands();
-  });
-
-  // Load initial data
-  loadCommands();
-  loadMacros();
-  loadChains();
-  loadHistory();
-
-  function openCommandForm(cmd = null) {
-    const isEdit = !!cmd;
-    Modal.open(commandFormHTML(cmd), { title: isEdit ? 'Edit Command' : 'New Command', size: 'lg' });
     setTimeout(() => {
-      const form = document.getElementById('command-form');
-      if (cmd) {
-        form.name.value = cmd.name;
-        form.description.value = cmd.description || '';
-        form.category.value = cmd.category;
-        form.action.value = JSON.stringify(cmd.action, null, 2);
-        form.shortcut.value = cmd.shortcut || '';
-        form.icon.value = cmd.icon || '';
-      }
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
+      const form = document.getElementById('macro-form');
+      if (!form) return;
+      renderMacroSteps();
+      document.getElementById('macro-add-step')?.addEventListener('click', () => {
+        const select = document.getElementById('macro-command-select');
+        if (select?.value) {
+          macroSteps.push(select.value);
+          renderMacroSteps();
+        }
+      });
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (!macroSteps.length) return toast.error('Add at least one command');
         const data = {
           name: form.name.value.trim(),
           description: form.description.value.trim(),
-          category: form.category.value,
-          action: form.action.value ? JSON.parse(form.action.value) : {},
           shortcut: form.shortcut.value.trim(),
           icon: form.icon.value.trim(),
+          commands: macroSteps,
         };
         if (!data.name) return toast.error('Name is required');
         try {
-          if (isEdit) {
-            await api.updatePaletteCommand(cmd.id, data);
-            toast.success('Command updated');
-          } else {
-            await api.createPaletteCommand(data);
-            toast.success('Command created');
-          }
+          if (isEdit) await api.updatePaletteMacro(macro.id, data);
+          else await api.createPaletteMacro(data);
+          toast.success(isEdit ? 'Macro updated' : 'Macro created');
           Modal.open('');
-          loadCommands();
+          loadAll();
         } catch (err) {
           toast.error(err.message);
         }
@@ -375,24 +492,245 @@ function bindEvents() {
     }, 0);
   }
 
-  function openMacroForm(macro = null) {
-    // Similar to command form but for macros
-    alert('Macro creation coming soon');
+  // ---- Chain form ----
+  function syncChainStepsFromDom() {
+    document.querySelectorAll('#chain-steps > li').forEach((row, index) => {
+      const step = chainSteps[index];
+      if (!step) return;
+      step.commandId = row.querySelector('.chain-step-command')?.value || '';
+      step.condition = row.querySelector('.chain-step-condition')?.value.trim() || '';
+      const argsText = row.querySelector('.chain-step-args')?.value.trim() || '';
+      if (!argsText) {
+        step.args = {};
+      } else {
+        try {
+          step.args = JSON.parse(argsText);
+          step.argsError = false;
+        } catch {
+          step.argsError = true;
+        }
+      }
+    });
+  }
+
+  function renderChainSteps() {
+    const list = document.getElementById('chain-steps');
+    if (!list) return;
+    const options = allEntries.filter(entry => entry.id !== editingChainId);
+    list.innerHTML = chainSteps.length ? chainSteps.map((step, index) => `
+      <li class="border border-slate-200 dark:border-slate-700 rounded-lg p-3 space-y-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-400 w-5 shrink-0">${index + 1}</span>
+          <select class="chain-step-command flex-1 px-2 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white outline-none">
+            ${options.map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === step.commandId ? 'selected' : ''}>${escapeHtml(entry.name)} (${entry.type})</option>`).join('')}
+          </select>
+          <button type="button" class="chain-move-up px-1.5 py-0.5 text-xs border border-slate-300 dark:border-slate-600 rounded disabled:opacity-30" data-index="${index}" ${index === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="chain-move-down px-1.5 py-0.5 text-xs border border-slate-300 dark:border-slate-600 rounded disabled:opacity-30" data-index="${index}" ${index === chainSteps.length - 1 ? 'disabled' : ''}>↓</button>
+          <button type="button" class="chain-remove px-1.5 py-0.5 text-xs text-red-600 border border-red-200 dark:border-red-900/50 rounded" data-index="${index}">×</button>
+        </div>
+        <input type="text" class="chain-step-args w-full px-2 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white outline-none" placeholder='Args JSON (optional, e.g. {"query":"notes"})' value="${escapeHtml(JSON.stringify(step.args || {}))}">
+        <input type="text" class="chain-step-condition w-full px-2 py-1.5 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white outline-none" placeholder="Condition (optional JS evaluated server-side, e.g. data.target === 'tasks')" value="${escapeHtml(step.condition || '')}">
+        ${step.argsError ? '<p class="text-xs text-red-500">Args must be valid JSON.</p>' : ''}
+      </li>
+    `).join('') : '<li class="text-sm text-slate-500 dark:text-slate-400">No steps added yet.</li>';
+
+    list.querySelectorAll('.chain-move-up').forEach(btn => btn.addEventListener('click', () => {
+      syncChainStepsFromDom();
+      const index = Number(btn.dataset.index);
+      [chainSteps[index - 1], chainSteps[index]] = [chainSteps[index], chainSteps[index - 1]];
+      renderChainSteps();
+    }));
+    list.querySelectorAll('.chain-move-down').forEach(btn => btn.addEventListener('click', () => {
+      syncChainStepsFromDom();
+      const index = Number(btn.dataset.index);
+      [chainSteps[index + 1], chainSteps[index]] = [chainSteps[index], chainSteps[index + 1]];
+      renderChainSteps();
+    }));
+    list.querySelectorAll('.chain-remove').forEach(btn => btn.addEventListener('click', () => {
+      syncChainStepsFromDom();
+      chainSteps.splice(Number(btn.dataset.index), 1);
+      renderChainSteps();
+    }));
   }
 
   function openChainForm(chain = null) {
-    // Similar to command form but for chains
-    alert('Chain creation coming soon');
+    editingChainId = chain?.id || null;
+    chainSteps = chain ? (chain.steps || []).map(step => ({ commandId: step.commandId, args: step.args || {}, condition: step.condition || '' })) : [];
+    const isEdit = !!chain;
+    Modal.open(`
+      <form id="chain-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name *</label>
+          <input type="text" name="name" required value="${escapeHtml(chain?.name || '')}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
+          <textarea name="description" rows="2" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">${escapeHtml(chain?.description || '')}</textarea>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Steps (run top to bottom; each step can pass args and read previous results through <code class="font-mono">data</code>)</label>
+          <ol id="chain-steps" class="space-y-2 mb-2"></ol>
+          <div class="flex gap-2">
+            <select id="chain-command-select" class="flex-1 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+              ${allEntries.filter(entry => entry.id !== editingChainId).map(entry => `<option value="${escapeHtml(entry.id)}">${escapeHtml(entry.name)} (${entry.type})</option>`).join('')}
+            </select>
+            <button type="button" id="chain-add-step" class="px-4 py-2 bg-slate-100 dark:bg-slate-700 rounded-lg text-sm font-medium hover:bg-slate-200 dark:hover:bg-slate-600">Add Step</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Shortcut</label>
+            <input type="text" name="shortcut" value="${escapeHtml(chain?.shortcut || '')}" placeholder="⌘⇧C" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Icon</label>
+            <input type="text" name="icon" value="${escapeHtml(chain?.icon || '')}" placeholder="link" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          </div>
+        </div>
+        <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-green-600 hover:bg-green-700">${isEdit ? 'Save Chain' : 'Create Chain'}</button>
+        </div>
+      </form>
+    `, { title: isEdit ? 'Edit Chain' : 'New Chain', size: 'lg' });
+
+    setTimeout(() => {
+      const form = document.getElementById('chain-form');
+      if (!form) return;
+      renderChainSteps();
+      document.getElementById('chain-add-step')?.addEventListener('click', () => {
+        syncChainStepsFromDom();
+        const select = document.getElementById('chain-command-select');
+        if (select?.value) {
+          chainSteps.push({ commandId: select.value, args: {}, condition: '' });
+          renderChainSteps();
+        }
+      });
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        syncChainStepsFromDom();
+        if (!chainSteps.length) return toast.error('Add at least one step');
+        if (chainSteps.some(step => step.argsError)) return toast.error('Every step args value must be valid JSON');
+        const data = {
+          name: form.name.value.trim(),
+          description: form.description.value.trim(),
+          shortcut: form.shortcut.value.trim(),
+          icon: form.icon.value.trim(),
+          steps: chainSteps.map(step => ({ commandId: step.commandId, args: step.args || {}, condition: step.condition || '' })),
+        };
+        if (!data.name) return toast.error('Name is required');
+        try {
+          if (isEdit) await api.updatePaletteChain(chain.id, data);
+          else await api.createPaletteChain(data);
+          toast.success(isEdit ? 'Chain updated' : 'Chain created');
+          Modal.open('');
+          loadAll();
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+    }, 0);
   }
 
-  async function executeCommand(commandId, args) {
-    try {
-      const result = await api.executePaletteCommand(commandId, args);
-      toast.success('Command executed');
-      console.log('Result:', result);
-      loadHistory();
-    } catch (err) {
-      toast.error(err.message);
-    }
+  // ---- Command form ----
+  function commandFormHTML(cmd) {
+    return `
+      <form id="command-form" class="space-y-4">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name *</label>
+            <input type="text" name="name" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(cmd?.name || '')}">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Category</label>
+            <select name="category" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+              ${Object.entries(COMMAND_CATEGORIES).map(([key, cat]) => `<option value="${key}" ${cmd?.category === key ? 'selected' : ''}>${cat.name}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
+          <input type="text" name="description" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(cmd?.description || '')}">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Action (JSON) *</label>
+          <textarea name="action" rows="5" spellcheck="false" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none font-mono text-sm">${escapeHtml(cmd ? JSON.stringify(cmd.action, null, 2) : '{\n  "type": "navigate",\n  "target": "dashboard"\n}')}</textarea>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Action types: navigate, modal, tool, theme_toggle, theme_set, new_chat, workflow_run, logout.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Shortcut</label>
+            <input type="text" name="shortcut" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(cmd?.shortcut || '')}">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Icon</label>
+            <input type="text" name="icon" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(cmd?.icon || '')}">
+          </div>
+        </div>
+        <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">${cmd ? 'Save Command' : 'Create Command'}</button>
+        </div>
+      </form>
+    `;
   }
+
+  function openCommandForm(cmd = null) {
+    const isEdit = !!cmd;
+    Modal.open(commandFormHTML(cmd), { title: isEdit ? 'Edit Command' : 'New Command', size: 'lg' });
+    setTimeout(() => {
+      const form = document.getElementById('command-form');
+      if (!form) return;
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        let action;
+        try {
+          action = JSON.parse(form.action.value || '{}');
+        } catch {
+          return toast.error('Action must be valid JSON');
+        }
+        const data = {
+          name: form.name.value.trim(),
+          description: form.description.value.trim(),
+          category: form.category.value,
+          action,
+          shortcut: form.shortcut.value.trim(),
+          icon: form.icon.value.trim(),
+        };
+        if (!data.name) return toast.error('Name is required');
+        try {
+          if (isEdit) await api.updatePaletteCommand(cmd.id, data);
+          else await api.createPaletteCommand(data);
+          toast.success(isEdit ? 'Command updated' : 'Command created');
+          Modal.open('');
+          loadAll();
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+    }, 0);
+  }
+
+  // Search & filter (debounced)
+  let searchTimer = null;
+  searchInput?.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchQuery = searchInput.value.trim();
+      loadAll();
+    }, 150);
+  });
+
+  categoryFilter?.addEventListener('change', () => {
+    currentCategory = categoryFilter.value;
+    loadAll();
+  });
+
+  document.getElementById('new-command-btn')?.addEventListener('click', () => openCommandForm());
+  document.getElementById('new-macro-btn')?.addEventListener('click', () => openMacroForm());
+  document.getElementById('new-chain-btn')?.addEventListener('click', () => openChainForm());
+
+  // Load initial data
+  loadAll();
+  loadHistory();
 }

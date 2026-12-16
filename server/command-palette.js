@@ -55,6 +55,24 @@ const BUILTIN_COMMANDS = {
   'logout': { name: 'Sign Out', category: 'system', action: { type: 'logout' } },
 };
 
+// Only whitelisted columns can be updated: request body keys must never be
+// interpolated into SQL directly.
+function buildUpdate(data, fields, jsonFields = new Set()) {
+  const updates = [];
+  const values = [];
+  for (const [key, value] of Object.entries(data || {})) {
+    if (key === 'id' || !fields.has(key)) continue;
+    updates.push(`${key} = ?`);
+    values.push(jsonFields.has(key) ? JSON.stringify(value) : value);
+  }
+  return { updates, values };
+}
+
+function requireName(name) {
+  if (typeof name !== 'string' || !name.trim()) throw new Error('Name is required');
+  return name.trim();
+}
+
 class CommandPaletteEngine {
   constructor() {
     this.commands = new Map();
@@ -66,6 +84,7 @@ class CommandPaletteEngine {
     this.loadCustomCommands();
     this.loadMacros();
     this.loadChains();
+    this.loadHistory();
   }
 
   initTables() {
@@ -178,6 +197,27 @@ class CommandPaletteEngine {
     }
   }
 
+  // Recent history survives a restart instead of starting empty every boot.
+  loadHistory() {
+    const rows = db.prepare('SELECT * FROM palette_history ORDER BY executed_at DESC LIMIT 100').all();
+    this.history = rows.map(row => {
+      let args = {};
+      let result = null;
+      try { args = JSON.parse(row.args || '{}'); } catch {}
+      try { result = JSON.parse(row.result || 'null'); } catch {}
+      return {
+        id: row.id,
+        commandId: row.command_id,
+        args,
+        result,
+        success: !!row.success,
+        // Legacy rows used SQLite's seconds default; new rows store milliseconds.
+        timestamp: row.executed_at < 1e12 ? row.executed_at * 1000 : row.executed_at,
+        duration: row.duration_ms,
+      };
+    });
+  }
+
   // Command registration
   registerCommand(cmd) {
     this.commands.set(cmd.id, {
@@ -192,11 +232,12 @@ class CommandPaletteEngine {
     });
   }
 
-  async createCommand(data) {
+  async createCommand(data = {}) {
+    const name = requireName(data.name);
     const id = 'custom:' + randomBytes(12).toString('hex');
     const cmd = {
       id,
-      name: data.name,
+      name,
       description: data.description,
       category: data.category || 'custom',
       action: data.action,
@@ -208,7 +249,7 @@ class CommandPaletteEngine {
     db.prepare(`
       INSERT INTO palette_commands (id, name, description, category, action, shortcut, icon, is_custom)
       VALUES (?,?,?,?,?,?,?,?)
-    `).run(id, data.name, data.description || '', data.category || 'custom', 
+    `).run(id, name, data.description || '', data.category || 'custom', 
       JSON.stringify(data.action), data.shortcut || '', data.icon || '', 1);
     
     this.commands.set(id, cmd);
@@ -218,27 +259,19 @@ class CommandPaletteEngine {
   async updateCommand(id, data) {
     const cmd = this.commands.get(id);
     if (!cmd) throw new Error('Command not found');
-    
-    const updates = [], values = [];
-    for (const [key, value] of Object.entries(data)) {
-      if (key === 'id') continue;
-      if (key === 'action') {
-        updates.push('action = ?');
-        values.push(JSON.stringify(value));
-      } else {
-        updates.push(`${key} = ?`);
-        values.push(value);
-      }
-    }
+
+    const { updates, values } = buildUpdate(data, new Set(['name', 'description', 'category', 'action', 'shortcut', 'icon', 'enabled']), new Set(['action']));
+    if (!updates.length) throw new Error('No fields to update');
     updates.push('updated_at = ?');
     values.push(Date.now());
     values.push(id);
-    
+
     db.prepare(`UPDATE palette_commands SET ${updates.join(', ')} WHERE id = ?`).run(...values);
-    
-    Object.assign(cmd, data);
+
+    const { id: _ignored, ...applied } = data;
+    Object.assign(cmd, applied);
     if (data.action) cmd.action = typeof data.action === 'string' ? JSON.parse(data.action) : data.action;
-    
+
     return cmd;
   }
 
@@ -251,7 +284,10 @@ class CommandPaletteEngine {
   }
 
   // Command execution
-  async executeCommand(commandId, args = {}, context = {}) {
+  async executeCommand(commandId, args = {}, context = {}, stack = []) {
+    if (stack.includes(commandId)) {
+      throw new Error(`Circular palette reference: ${[...stack, commandId].join(' -> ')}`);
+    }
     const startTime = Date.now();
     const command = this.commands.get(commandId) || this.macros.get(commandId) || this.chains.get(commandId);
     
@@ -265,9 +301,9 @@ class CommandPaletteEngine {
 
     try {
       if (this.macros.has(commandId)) {
-        result = await this.executeMacro(command, args, context);
+        result = await this.executeMacro(command, args, context, [...stack, commandId]);
       } else if (this.chains.has(commandId)) {
-        result = await this.executeChain(command, args, context);
+        result = await this.executeChain(command, args, context, [...stack, commandId]);
       } else {
         result = await this.executeAction(command.action, args, context);
       }
@@ -326,41 +362,46 @@ class CommandPaletteEngine {
     }
   }
 
-  async executeMacro(macro, args, context) {
+  async executeMacro(macro, args, context, stack = []) {
     const results = [];
     for (const cmdId of macro.commands) {
-      const cmd = this.commands.get(cmdId);
-      if (!cmd) continue;
-      
+      if (!this.commands.has(cmdId)) {
+        throw new Error(`Macro "${macro.name}" references a missing command: ${cmdId}`);
+      }
       // Merge macro args with provided args
       const mergedArgs = { ...args };
-      // In a real implementation, each macro step could have its own args
-      const result = await this.executeCommand(cmdId, mergedArgs, context);
+      const result = await this.executeCommand(cmdId, mergedArgs, context, stack);
       results.push({ command: cmdId, result });
     }
     return { type: 'macro_result', macro: macro.id, results };
   }
 
-  async executeChain(chain, args, context) {
+  async executeChain(chain, args, context, stack = []) {
     let currentData = { ...args };
-    
+    const steps = [];
+
     for (const step of chain.steps) {
       const { commandId, args: stepArgs = {}, condition } = step;
-      
+      if (!commandId) throw new Error(`Chain "${chain.name}" has a step without a command`);
+
       // Check condition
       if (condition) {
         const condResult = await this.evaluateCondition(condition, currentData, context);
-        if (!condResult) continue;
+        if (!condResult) {
+          steps.push({ command: commandId, skipped: true });
+          continue;
+        }
       }
-      
-      const result = await this.executeCommand(commandId, { ...currentData, ...stepArgs }, context);
-      
+
+      const result = await this.executeCommand(commandId, { ...currentData, ...stepArgs }, context, stack);
+      steps.push({ command: commandId, result });
+
       // Merge result into current data for next step
       if (result && typeof result === 'object') {
         currentData = { ...currentData, ...result };
       }
     }
-    return { type: 'chain_result', chain: chain.id, finalData: currentData };
+    return { type: 'chain_result', chain: chain.id, steps, finalData: currentData };
   }
 
   async evaluateCondition(condition, data, context) {
@@ -381,13 +422,42 @@ class CommandPaletteEngine {
   }
 
   // Macro management
-  async createMacro(data) {
+  validateMacroCommands(commands) {
+    if (!Array.isArray(commands) || commands.length === 0) throw new Error('A macro needs at least one command');
+    for (const cmdId of commands) {
+      if (!this.commands.has(cmdId)) throw new Error(`Unknown command in macro: ${cmdId}`);
+    }
+    return commands;
+  }
+
+  validateChainSteps(steps) {
+    if (!Array.isArray(steps) || steps.length === 0) throw new Error('A chain needs at least one step');
+    return steps.map((step, index) => {
+      if (!step || typeof step.commandId !== 'string' || !step.commandId) {
+        throw new Error(`Chain step ${index + 1} needs a commandId`);
+      }
+      if (!this.commands.has(step.commandId) && !this.macros.has(step.commandId) && !this.chains.has(step.commandId)) {
+        throw new Error(`Unknown command in chain step ${index + 1}: ${step.commandId}`);
+      }
+      if (step.args !== undefined && (typeof step.args !== 'object' || Array.isArray(step.args) || step.args === null)) {
+        throw new Error(`Chain step ${index + 1} args must be an object`);
+      }
+      if (step.condition !== undefined && typeof step.condition !== 'string') {
+        throw new Error(`Chain step ${index + 1} condition must be a string`);
+      }
+      return { commandId: step.commandId, args: step.args || {}, condition: step.condition || '' };
+    });
+  }
+
+  async createMacro(data = {}) {
+    const name = requireName(data.name);
+    const commands = this.validateMacroCommands(data.commands);
     const id = 'macro:' + randomBytes(12).toString('hex');
     const macro = {
       id,
-      name: data.name,
+      name,
       description: data.description,
-      commands: data.commands || [],
+      commands,
       shortcut: data.shortcut,
       icon: data.icon,
     };
@@ -395,34 +465,28 @@ class CommandPaletteEngine {
     db.prepare(`
       INSERT INTO palette_macros (id, name, description, commands, shortcut, icon)
       VALUES (?,?,?,?,?,?)
-    `).run(id, data.name, data.description || '', JSON.stringify(data.commands || []), data.shortcut || '', data.icon || '');
+    `).run(id, name, data.description || '', JSON.stringify(commands), data.shortcut || '', data.icon || '');
     
     this.macros.set(id, macro);
     return macro;
   }
 
-  async updateMacro(id, data) {
+  async updateMacro(id, data = {}) {
     const macro = this.macros.get(id);
     if (!macro) throw new Error('Macro not found');
-    
-    const updates = [], values = [];
-    for (const [key, value] of Object.entries(data)) {
-      if (key === 'id') continue;
-      if (key === 'commands') {
-        updates.push('commands = ?');
-        values.push(JSON.stringify(value));
-      } else {
-        updates.push(`${key} = ?`);
-        values.push(value);
-      }
-    }
+    if (data.name !== undefined) requireName(data.name);
+    if (data.commands !== undefined) this.validateMacroCommands(data.commands);
+
+    const { updates, values } = buildUpdate(data, new Set(['name', 'description', 'commands', 'shortcut', 'icon', 'enabled']), new Set(['commands']));
+    if (!updates.length) throw new Error('No fields to update');
     updates.push('updated_at = ?');
     values.push(Date.now());
     values.push(id);
     
     db.prepare(`UPDATE palette_macros SET ${updates.join(', ')} WHERE id = ?`).run(...values);
     
-    Object.assign(macro, data);
+    const { id: _ignored, ...applied } = data;
+    Object.assign(macro, applied);
     if (data.commands) macro.commands = data.commands;
     
     return macro;
@@ -434,13 +498,15 @@ class CommandPaletteEngine {
   }
 
   // Chain management
-  async createChain(data) {
+  async createChain(data = {}) {
+    const name = requireName(data.name);
+    const steps = this.validateChainSteps(data.steps);
     const id = 'chain:' + randomBytes(12).toString('hex');
     const chain = {
       id,
-      name: data.name,
+      name,
       description: data.description,
-      steps: data.steps || [],
+      steps,
       shortcut: data.shortcut,
       icon: data.icon,
     };
@@ -448,34 +514,28 @@ class CommandPaletteEngine {
     db.prepare(`
       INSERT INTO palette_chains (id, name, description, steps, shortcut, icon)
       VALUES (?,?,?,?,?,?)
-    `).run(id, data.name, data.description || '', JSON.stringify(data.steps || []), data.shortcut || '', data.icon || '');
+    `).run(id, name, data.description || '', JSON.stringify(steps), data.shortcut || '', data.icon || '');
     
     this.chains.set(id, chain);
     return chain;
   }
 
-  async updateChain(id, data) {
+  async updateChain(id, data = {}) {
     const chain = this.chains.get(id);
     if (!chain) throw new Error('Chain not found');
-    
-    const updates = [], values = [];
-    for (const [key, value] of Object.entries(data)) {
-      if (key === 'id') continue;
-      if (key === 'steps') {
-        updates.push('steps = ?');
-        values.push(JSON.stringify(value));
-      } else {
-        updates.push(`${key} = ?`);
-        values.push(value);
-      }
-    }
+    if (data.name !== undefined) requireName(data.name);
+    if (data.steps !== undefined) this.validateChainSteps(data.steps);
+
+    const { updates, values } = buildUpdate(data, new Set(['name', 'description', 'steps', 'shortcut', 'icon', 'enabled']), new Set(['steps']));
+    if (!updates.length) throw new Error('No fields to update');
     updates.push('updated_at = ?');
     values.push(Date.now());
     values.push(id);
     
     db.prepare(`UPDATE palette_chains SET ${updates.join(', ')} WHERE id = ?`).run(...values);
     
-    Object.assign(chain, data);
+    const { id: _ignored, ...applied } = data;
+    Object.assign(chain, applied);
     if (data.steps) chain.steps = data.steps;
     
     return chain;
@@ -485,6 +545,9 @@ class CommandPaletteEngine {
     db.prepare('DELETE FROM palette_chains WHERE id = ?').run(id);
     this.chains.delete(id);
   }
+
+  listMacros() { return [...this.macros.values()]; }
+  listChains() { return [...this.chains.values()]; }
 
   // Search and listing
   searchCommands(query, options = {}) {
@@ -510,7 +573,7 @@ class CommandPaletteEngine {
     
     if (includeMacros) {
       for (const macro of this.macros.values()) {
-        if (category && macro.category !== category) continue;
+        if (category && (macro.category || 'custom') !== category) continue;
         if (macro.name.toLowerCase().includes(q) || !q) {
           results.push({ ...macro, type: 'macro' });
         }
@@ -519,7 +582,7 @@ class CommandPaletteEngine {
     
     if (includeChains) {
       for (const chain of this.chains.values()) {
-        if (category && chain.category !== category) continue;
+        if (category && (chain.category || 'custom') !== category) continue;
         if (chain.name.toLowerCase().includes(q) || !q) {
           results.push({ ...chain, type: 'chain' });
         }
