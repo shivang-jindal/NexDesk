@@ -282,12 +282,12 @@ function bindEvents(sessionTypes, currentSession, sounds = []) {
       const form = document.getElementById('focus-session-form');
       if (!form) return;
       const applyType = () => {
-        const config = sessionTypes[form.type.value] || sessionTypes.pomodoro;
-        form.workDuration.value = Math.round(config.workDuration / 60);
-        form.breakDuration.value = Math.round(config.breakDuration / 60);
-        form.cycles.value = config.cycles || 1;
+        const config = sessionTypes[form.elements.type.value] || sessionTypes.pomodoro;
+        form.elements.workDuration.value = Math.round(config.workDuration / 60);
+        form.elements.breakDuration.value = Math.round(config.breakDuration / 60);
+        form.elements.cycles.value = config.cycles || 1;
       };
-      form.type.addEventListener('change', applyType);
+      form.elements.type.addEventListener('change', applyType);
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const fd = new FormData(form);

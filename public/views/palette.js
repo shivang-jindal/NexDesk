@@ -271,8 +271,8 @@ function bindEvents() {
       ? `${steps.length} command${steps.length === 1 ? '' : 's'}`
       : `${steps.length} step${steps.length === 1 ? '' : 's'}`;
     const detail = kind === 'macro'
-      ? steps.map((id, index) => `${index + 1}. ${escapeHtml(entryName(id))}`).join(' → ')
-      : steps.map((step, index) => `${index + 1}. ${escapeHtml(entryName(step.commandId))}${step.condition ? ' (conditional)' : ''}`).join(' → ');
+      ? steps.map((id, index) => `${index + 1}. ${entryName(id)}`).join(' → ')
+      : steps.map((step, index) => `${index + 1}. ${entryName(step.commandId)}${step.condition ? ' (conditional)' : ''}`).join(' → ');
 
     return `
       <div class="bg-slate-50 dark:bg-slate-700/50 rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex flex-col" data-id="${escapeHtml(item.id)}">
@@ -282,7 +282,7 @@ function bindEvents() {
         </div>
         <p class="text-sm text-slate-500 dark:text-slate-400 mb-2 flex-1">${escapeHtml(item.description || 'No description')}</p>
         <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">${stepLabel}</p>
-        <p class="text-xs font-mono text-slate-400 dark:text-slate-500 mb-3 truncate" title="${escapeHtml(detail)}">${detail || 'No steps'}</p>
+        <p class="text-xs font-mono text-slate-400 dark:text-slate-500 mb-3 truncate" title="${escapeHtml(detail)}">${escapeHtml(detail) || 'No steps'}</p>
         <div class="flex gap-2 pt-3 border-t border-slate-200 dark:border-slate-700">
           <button class="run-automation flex-1 px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${escapeHtml(item.id)}" data-kind="${kind}">Run</button>
           <button class="edit-automation px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${escapeHtml(item.id)}" data-kind="${kind}">Edit</button>
@@ -472,10 +472,10 @@ function bindEvents() {
         event.preventDefault();
         if (!macroSteps.length) return toast.error('Add at least one command');
         const data = {
-          name: form.name.value.trim(),
-          description: form.description.value.trim(),
-          shortcut: form.shortcut.value.trim(),
-          icon: form.icon.value.trim(),
+          name: form.elements.name.value.trim(),
+          description: form.elements.description.value.trim(),
+          shortcut: form.elements.shortcut.value.trim(),
+          icon: form.elements.icon.value.trim(),
           commands: macroSteps,
         };
         if (!data.name) return toast.error('Name is required');
@@ -612,10 +612,10 @@ function bindEvents() {
         if (!chainSteps.length) return toast.error('Add at least one step');
         if (chainSteps.some(step => step.argsError)) return toast.error('Every step args value must be valid JSON');
         const data = {
-          name: form.name.value.trim(),
-          description: form.description.value.trim(),
-          shortcut: form.shortcut.value.trim(),
-          icon: form.icon.value.trim(),
+          name: form.elements.name.value.trim(),
+          description: form.elements.description.value.trim(),
+          shortcut: form.elements.shortcut.value.trim(),
+          icon: form.elements.icon.value.trim(),
           steps: chainSteps.map(step => ({ commandId: step.commandId, args: step.args || {}, condition: step.condition || '' })),
         };
         if (!data.name) return toast.error('Name is required');
@@ -685,17 +685,17 @@ function bindEvents() {
         e.preventDefault();
         let action;
         try {
-          action = JSON.parse(form.action.value || '{}');
+          action = JSON.parse(form.elements.action.value || '{}');
         } catch {
           return toast.error('Action must be valid JSON');
         }
         const data = {
-          name: form.name.value.trim(),
-          description: form.description.value.trim(),
-          category: form.category.value,
+          name: form.elements.name.value.trim(),
+          description: form.elements.description.value.trim(),
+          category: form.elements.category.value,
           action,
-          shortcut: form.shortcut.value.trim(),
-          icon: form.icon.value.trim(),
+          shortcut: form.elements.shortcut.value.trim(),
+          icon: form.elements.icon.value.trim(),
         };
         if (!data.name) return toast.error('Name is required');
         try {
