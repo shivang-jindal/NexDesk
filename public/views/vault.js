@@ -103,42 +103,41 @@ function vaultRow(v, unlocked) {
 
   const tags = Array.isArray(v.tags) ? v.tags : safeJSON(v.tags, []);
   const meta = v.metadata && typeof v.metadata === 'object' ? v.metadata : safeJSON(v.metadata, {});
-  const isEncrypted = v.encrypted && !unlocked;
+
+  let statusBadge;
+  if (!v.encrypted) {
+    statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Accessible</span>';
+  } else if (!unlocked) {
+    statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>Encrypted (locked)</span>';
+  } else if (v.needsPassword) {
+    statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>Needs password</span>';
+  } else {
+    statusBadge = '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Decrypted</span>';
+  }
 
   return `
     <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50" data-id="${v.id}">
       <td class="p-4">
-        <div class="font-medium text-slate-900 dark:text-white">${v.name}</div>
-        ${Object.keys(meta).length ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-1">${Object.entries(meta).map(([k,val]) => `${k}: ${val}`).join(' • ')}</div>` : ''}
+        <div class="font-medium text-slate-900 dark:text-white">${escapeHtml(v.name)}</div>
+        ${Object.keys(meta).length ? `<div class="text-xs text-slate-500 dark:text-slate-400 mt-1">${Object.entries(meta).map(([k,val]) => `${escapeHtml(k)}: ${escapeHtml(val)}`).join(' • ')}</div>` : ''}
       </td>
       <td class="p-4">
         <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${typeColors[v.type] || typeColors.note}">
-          ${typeIcons[v.type] || typeIcons.note} ${v.type}
+          ${typeIcons[v.type] || typeIcons.note} ${escapeHtml(v.type)}
         </span>
       </td>
-      <td class="p-4">
-        ${isEncrypted 
-          ? '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>Encrypted</span>'
-          : '<span class="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></span>Accessible'}
-      </td>
+      <td class="p-4">${statusBadge}</td>
       <td class="p-4">
         <div class="flex flex-wrap gap-1">
-          ${tags.map(t => `<span class="text-xs px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded text-slate-600 dark:text-slate-400">${t}</span>`).join('') || '<span class="text-xs text-slate-400">—</span>'}
+          ${tags.map(t => `<span class="text-xs px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded text-slate-600 dark:text-slate-400">${escapeHtml(t)}</span>`).join('') || '<span class="text-xs text-slate-400">—</span>'}
         </div>
       </td>
       <td class="p-4 text-sm text-slate-500 dark:text-slate-400">${formatDate(v.updated_at)}</td>
       <td class="p-4 text-right">
         <div class="flex items-center justify-end gap-2">
-          ${isEncrypted ? `
-            <button class="decrypt-vault px-3 py-1.5 text-xs bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${v.id}" title="Decrypt with master password">
-              <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7z"/></svg>
-              View
-            </button>
-          ` : `
-            <button class="view-vault p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${v.id}" aria-label="View" title="View">
-              <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7z"/></svg>
-            </button>
-          `}
+          <button class="view-vault p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${v.id}" aria-label="View" title="View">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7z"/></svg>
+          </button>
           <button class="edit-vault p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${v.id}" aria-label="Edit" title="Edit">
             <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
           </button>
@@ -254,20 +253,9 @@ function bindEvents(entries, unlocked) {
   newBtn?.addEventListener('click', () => openForm());
   firstBtn?.addEventListener('click', () => openForm());
 
-  // View/Decrypt entry
+  // View entry (decrypts when the vault is unlocked and the master password is known)
   body?.querySelectorAll('.view-vault').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const id = +btn.dataset.id;
-      await viewEntry(id);
-    });
-  });
-
-  // Decrypt encrypted entry
-  body?.querySelectorAll('.decrypt-vault').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const id = +btn.dataset.id;
-      await viewEntry(id);
-    });
+    btn.addEventListener('click', () => viewEntry(+btn.dataset.id));
   });
 
   // Edit entry
@@ -297,14 +285,20 @@ function bindEvents(entries, unlocked) {
   });
 
   async function viewEntry(id) {
+    const summary = entries.find(v => v.id === id);
+    if (!summary) return toast.error('Entry not found');
     try {
-      const summary = entries.find(v => v.id === id);
-      if (!summary) return toast.error('Entry not found');
-
-      // Encrypted entries need the master password in the X-Master-Password
-      // header; the API client attaches it to subsequent requests.
+      // Encrypted entries need an unlocked session AND the master password in
+      // the X-Master-Password header; the API client attaches it to requests.
       if (summary.encrypted) {
-        const masterPassword = await Modal.prompt('Enter master password to decrypt:', '', { title: 'Decrypt Secret', type: 'password' });
+        const status = await api.vaultStatus();
+        if (!status.unlocked) {
+          toast.info('Unlock the vault to read this secret');
+          openVaultUnlockModal(() => viewEntry(id));
+          return;
+        }
+        const masterPassword = api.getMasterPassword()
+          || await Modal.prompt('Enter master password to decrypt:', '', { title: 'Decrypt Secret', type: 'password' });
         if (!masterPassword) return;
         api.setMasterPassword(masterPassword);
       }
@@ -326,6 +320,8 @@ function bindEvents(entries, unlocked) {
         </div>
       `, { title: entry.name, size: 'md' });
     } catch (err) {
+      // A wrong master password would otherwise poison every later vault call.
+      if (summary.encrypted) api.clearMasterPassword();
       toast.error(err.message);
     }
   }
@@ -337,7 +333,7 @@ function vaultFormHTML(entry) {
     <form id="vault-form" class="space-y-4">
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name *</label>
-        <input type="text" name="name" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${entry?.name || ''}" placeholder="e.g., AWS Production Key">
+        <input type="text" name="name" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(entry?.name || '')}" placeholder="e.g., AWS Production Key">
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Type *</label>
@@ -352,16 +348,16 @@ function vaultFormHTML(entry) {
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Value *</label>
-        <textarea name="value" rows="6" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none font-mono text-sm" placeholder="Paste your secret here...">${entry?.value || ''}</textarea>
+        <textarea name="value" rows="6" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none font-mono text-sm" placeholder="Paste your secret here...">${escapeHtml(entry?.value || '')}</textarea>
         <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Will be encrypted with your master password when vault is unlocked.</p>
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Metadata (JSON)</label>
-        <textarea name="metadata" rows="4" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none font-mono text-sm" placeholder='{"region": "us-east-1", "service": "AWS"}'>${entry?.metadata || '{}'}</textarea>
+        <textarea name="metadata" rows="4" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none font-mono text-sm" placeholder='{"region": "us-east-1", "service": "AWS"}'>${escapeHtml(JSON.stringify(safeJSON(entry?.metadata, {}), null, 2))}</textarea>
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Tags (comma-separated)</label>
-        <input type="text" name="tags" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${entry?.tags ? JSON.parse(entry.tags).join(', ') : ''}" placeholder="production, aws, critical">
+        <input type="text" name="tags" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(safeJSON(entry?.tags, []).join(', '))}" placeholder="production, aws, critical">
       </div>
       <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
         <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
