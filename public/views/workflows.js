@@ -18,7 +18,7 @@ export async function renderWorkflows(container) {
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h2 class="text-2xl font-bold text-slate-900 dark:text-white">AI Agent Workflows</h2>
-            <p class="text-slate-500 dark:text-slate-400 mt-1">Build and run autonomous AI agent workflows visually</p>
+            <p class="text-slate-500 dark:text-slate-400 mt-1">Create, run and inspect AI agent workflows built from real node executors</p>
           </div>
           <div class="flex gap-3">
             <button id="new-workflow-btn" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium text-sm flex items-center gap-2">
