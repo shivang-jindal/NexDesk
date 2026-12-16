@@ -30,11 +30,12 @@ class NexusWS {
     });
 
     // Heartbeat
-    setInterval(() => {
+    const heartbeat = setInterval(() => {
       this.wss.clients.forEach(ws => {
         if (ws.readyState === 1) ws.ping();
       });
     }, 30000);
+    heartbeat.unref?.();
   }
 
   validateToken(token) {

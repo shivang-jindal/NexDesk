@@ -30,7 +30,7 @@ class MemorySystem {
 
   startBackgroundWorkers() {
     // Consolidation worker
-    setInterval(async () => {
+    const consolidation = setInterval(async () => {
       try {
         const users = db.prepare('SELECT DISTINCT user_id FROM memories WHERE consolidated = 0 AND importance >= 20').all();
         for (const { user_id } of users) {
@@ -40,15 +40,17 @@ class MemorySystem {
         console.error('[Memory] Consolidation error:', e);
       }
     }, 60 * 60 * 1000); // Every hour
-    
+    consolidation.unref?.();
+
     // Cleanup expired every 6 hours
-    setInterval(async () => {
+    const cleanup = setInterval(async () => {
       try {
         await this.cleanupExpired();
       } catch (e) {
         console.error('[Memory] Cleanup error:', e);
       }
     }, 6 * 60 * 60 * 1000);
+    cleanup.unref?.();
   }
 
   initTables() {

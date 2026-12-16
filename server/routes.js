@@ -1713,7 +1713,9 @@ export function registerRoutes(app) {
   });
 
   // ---- Cleanup expired sessions (run periodically) ----
-  setInterval(() => {
+  const sessionCleanup = setInterval(() => {
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
   }, 60 * 60 * 1000); // Every hour
+  // Do not keep a test process (or a shutdown) alive just for this timer.
+  sessionCleanup.unref?.();
 }
