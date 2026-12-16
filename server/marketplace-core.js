@@ -1,11 +1,38 @@
 // marketplace-core.js — Real plugin install/uninstall/config against local packages.
 // A plugin can only be installed from plugins/.marketplace/packages/<name>/;
 // there is no remote registry, so the UI must not pretend there is one.
+// The local registry index (plugins/.marketplace/index.json) lists the packages
+// that are actually present, each with a sha256 checksum of its files.
 import path from 'node:path';
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 function readJSON(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+// Deterministic checksum over every file in a package: sorted relative paths
+// plus their bytes, so a renamed, added or edited file changes the digest.
+export function checksumDirectory(dir) {
+  const hash = createHash('sha256');
+  const walk = (current) => {
+    const entries = readdirSync(current, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      const relative = path.relative(dir, full).split(path.sep).join('/');
+      if (entry.isDirectory()) {
+        hash.update(`dir:${relative}\n`);
+        walk(full);
+      } else if (entry.isFile()) {
+        hash.update(`file:${relative}\n`);
+        hash.update(readFileSync(full));
+        hash.update('\n');
+      }
+    }
+  };
+  walk(dir);
+  return hash.digest('hex');
 }
 
 export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugin, reload = async () => {}, logger = console } = {}) {
@@ -32,7 +59,7 @@ export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugi
     if (manifest.name && manifest.name !== name) throw new Error(`Package folder "${name}" contains a manifest for "${manifest.name}"`);
     const entryPoint = manifest.entryPoint || 'index.js';
     if (!existsSync(path.join(dir, entryPoint))) throw new Error(`Package "${name}" is missing its entry point ${entryPoint}`);
-    return { name, dir, manifest, entryPoint };
+    return { name, dir, manifest, entryPoint, checksum: checksumDirectory(dir) };
   }
 
   function listPackages() {
@@ -72,9 +99,52 @@ export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugi
         source: row?.source || (pkg ? 'package' : 'unknown'),
         installable: !row && !!pkg,
         uninstallable: !!row && (row.source || 'builtin') === 'marketplace',
+        // Checksum of the local package contents, when a package exists.
+        checksum: pkg?.checksum || null,
         config: row ? readConfig(row) : (manifest.config || {}),
       };
     });
+  }
+
+  // The local registry index is a plain JSON snapshot of the catalog with
+  // checksums. It is written to disk so other local tooling can read it, and
+  // the UI shows the same checksums from the catalog.
+  function buildRegistryIndex() {
+    return {
+      version: 1,
+      updated: Date.now(),
+      packages: listCatalog().map(plugin => ({
+        name: plugin.name,
+        version: plugin.version,
+        description: plugin.description,
+        author: plugin.author,
+        tags: plugin.tags,
+        dependencies: plugin.dependencies,
+        tools: plugin.tools,
+        installed: plugin.installed,
+        enabled: plugin.enabled,
+        source: plugin.source,
+        checksum: plugin.checksum,
+      })),
+    };
+  }
+
+  const registryPath = path.join(pluginsDir, '.marketplace', 'index.json');
+
+  function writeRegistryIndex() {
+    const index = buildRegistryIndex();
+    mkdirSync(path.dirname(registryPath), { recursive: true });
+    writeFileSync(registryPath, JSON.stringify(index, null, 2));
+    return index;
+  }
+
+  function readRegistryIndex() {
+    const index = readJSON(registryPath);
+    if (!index) return buildRegistryIndex();
+    if (Array.isArray(index.packages)) return index;
+    // Legacy shape written by the old tools.js generator.
+    if (Array.isArray(index.plugins)) return { version: index.version || 1, updated: index.updated || 0, packages: index.plugins };
+    return buildRegistryIndex();
   }
 
   function readConfig(row) {
@@ -148,5 +218,5 @@ export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugi
     return { ok: true, name, config };
   }
 
-  return { listCatalog, listPackages, install, uninstall, setConfig, packageRoot };
+  return { listCatalog, listPackages, install, uninstall, setConfig, buildRegistryIndex, readRegistryIndex, writeRegistryIndex, registryPath, packageRoot };
 }

@@ -417,6 +417,14 @@ export function registerRoutes(app) {
       res.status(500).json({ error: e.message });
     }
   });
+  // Local registry snapshot (package list + sha256 checksums), never a remote feed.
+  app.get('/api/marketplace/index', optionalAuth, (_, res) => {
+    try {
+      res.json(tools.getMarketplaceIndex());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
   app.post('/api/marketplace/install', optionalAuth, async (req, res) => {
     try {
       res.json(await tools.installPlugin(req.body.name));

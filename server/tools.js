@@ -2,7 +2,7 @@
 import db from './db.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { createMarketplace } from './marketplace-core.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -126,7 +126,14 @@ class ToolRegistry {
     
     // Load marketplace index
     await this.loadMarketplaceIndex();
-    
+
+    // Publish the local registry snapshot once per load instead of per plugin.
+    try {
+      await this.updateMarketplaceIndex();
+    } catch (e) {
+      console.warn('[tools] Could not write marketplace index:', e.message);
+    }
+
     console.log(`[tools] Loaded ${this.tools.size} tools from ${this.plugins.size} plugins`);
   }
 
@@ -138,33 +145,9 @@ class ToolRegistry {
   }
 
   async updateMarketplaceIndex() {
-    if (!existsSync(MARKETPLACE_DIR)) {
-      const { mkdirSync } = await import('node:fs');
-      mkdirSync(MARKETPLACE_DIR, { recursive: true });
-    }
-    
-    const index = {
-      version: 1,
-      updated: Date.now(),
-      plugins: [],
-    };
-    
-    for (const [name, data] of this.plugins) {
-      index.plugins.push({
-        name,
-        version: data.manifest.version,
-        description: data.manifest.description,
-        author: data.manifest.author,
-        tags: data.manifest.tags || [],
-        tools: data.tools.map(t => t.name),
-        dependencies: data.manifest.dependencies || [],
-      });
-    }
-    
-    writeFileSync(
-      path.join(MARKETPLACE_DIR, 'index.json'),
-      JSON.stringify(index, null, 2)
-    );
+    // The registry index is owned by the marketplace core so the file on disk
+    // and the catalog the UI shows always agree.
+    return this.marketplace.writeRegistryIndex();
   }
 
   async loadPlugin(name) {
@@ -237,7 +220,6 @@ class ToolRegistry {
     pluginMeta.tools = pluginTools;
     pluginMeta.hooks = hooks;
     this.plugins.set(name, pluginMeta);
-    await this.updateMarketplaceIndex();
     return pluginMeta;
   }
 
@@ -328,19 +310,19 @@ class ToolRegistry {
     if (!existsSync(indexPath)) return [];
     
     const index = JSON.parse(readFileSync(indexPath, 'utf8'));
-    let results = index.plugins;
+    let results = index.packages || index.plugins || [];
     
     if (query) {
       const q = query.toLowerCase();
       results = results.filter(p => 
         p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.tools.some(t => t.toLowerCase().includes(q))
+        (p.description || '').toLowerCase().includes(q) ||
+        (p.tools || []).some(t => t.toLowerCase().includes(q))
       );
     }
     
     if (tags.length) {
-      results = results.filter(p => tags.some(t => p.tags.includes(t)));
+      results = results.filter(p => (p.tags || []).some(t => tags.includes(t)));
     }
     
     return results;
@@ -349,6 +331,10 @@ class ToolRegistry {
   // Marketplace: real local packages, see marketplace-core.js
   async getMarketplace() {
     return this.marketplace.listCatalog();
+  }
+
+  getMarketplaceIndex() {
+    return this.marketplace.readRegistryIndex();
   }
 
   async installPlugin(name) {

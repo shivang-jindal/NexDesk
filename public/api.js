@@ -109,6 +109,7 @@ export const api = {
   enablePlugin: (name) => request(`/plugins/${name}/enable`, { method: 'POST' }),
   disablePlugin: (name) => request(`/plugins/${name}/disable`, { method: 'POST' }),
   getMarketplace: () => request('/marketplace'),
+  getMarketplaceIndex: () => request('/marketplace/index'),
   installPlugin: (name) => request('/marketplace/install', { method: 'POST', body: { name } }),
   uninstallPlugin: (name) => request(`/plugins/${name}`, { method: 'DELETE' }),
   updatePluginConfig: (name, config) => request(`/plugins/${name}/config`, { method: 'PATCH', body: { config } }),
@@ -187,7 +188,6 @@ export const api = {
   addFocusBlock: (id, data) => request(`/focus/sessions/${id}/blocks`, { method: 'POST', body: data }),
   removeFocusBlock: (id) => request(`/focus/blocks/${id}`, { method: 'DELETE' }),
   setFocusSound: (id, data) => request(`/focus/sessions/${id}/sound`, { method: 'POST', body: data }),
-  getFocusSounds: () => request('/focus/sounds'),
   getFocusAnalytics: (days = 30) => request(`/focus/analytics?days=${days}`),
   getFocusStats: () => request('/focus/stats'),
 
@@ -209,7 +209,6 @@ export const api = {
   createPaletteChain: (data) => request('/palette/chains', { method: 'POST', body: data }),
   updatePaletteChain: (id, data) => request(`/palette/chains/${id}`, { method: 'PATCH', body: data }),
   deletePaletteChain: (id) => request(`/palette/chains/${id}`, { method: 'DELETE' }),
-  getPaletteHistory: (limit = 50) => request(`/palette/history?limit=${limit}`),
 
   // Agents
   getAgents: () => request('/agents'),

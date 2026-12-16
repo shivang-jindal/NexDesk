@@ -13,10 +13,15 @@ function escapeHtml(value) {
 
 export async function renderMarketplace(container) {
   try {
-    const catalog = await api.getMarketplace();
+    const [catalog, registry] = await Promise.all([
+      api.getMarketplace(),
+      api.getMarketplaceIndex().catch(() => null),
+    ]);
     const installed = catalog.filter(plugin => plugin.installed);
     const available = catalog.filter(plugin => !plugin.installed);
     const tags = [...new Set(catalog.flatMap(plugin => plugin.tags || []))].sort();
+    const registryCount = registry?.packages?.length ?? catalog.length;
+    const registryUpdated = registry?.updated ? new Date(registry.updated).toLocaleString() : null;
 
     container.innerHTML = `
       <div class="space-y-6">
@@ -41,7 +46,8 @@ export async function renderMarketplace(container) {
         </div>
 
         <div class="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-900/20 p-4 text-sm text-amber-800 dark:text-amber-300">
-          This marketplace installs only from local packages in <code class="font-mono">plugins/.marketplace/packages/</code>. There is no remote registry, so a plugin without a local package cannot be installed.
+          This marketplace installs only from local packages in <code class="font-mono">plugins/.marketplace/packages/</code>: there is no remote registry and nothing is fetched from the network.
+          The local registry index (<code class="font-mono">plugins/.marketplace/index.json</code>) lists ${registryCount} entr${registryCount === 1 ? 'y' : 'ies'} with sha256 checksums${registryUpdated ? `, last written ${escapeHtml(registryUpdated)}` : ''}.
         </div>
 
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
@@ -109,6 +115,7 @@ function pluginCard(plugin) {
       <p class="text-sm text-slate-600 dark:text-slate-400 mb-3 line-clamp-2">${escapeHtml(plugin.description || 'No description')}</p>
 
       ${plugin.author ? `<div class="text-xs text-slate-500 dark:text-slate-400 mb-3">by ${escapeHtml(plugin.author)}</div>` : ''}
+      ${plugin.checksum ? `<div class="text-xs font-mono text-slate-400 dark:text-slate-500 mb-3 truncate" title="sha256:${escapeHtml(plugin.checksum)}">sha256:${escapeHtml(plugin.checksum.slice(0, 16))}…</div>` : ''}
       ${toolBadges(plugin.tools)}
 
       ${plugin.dependencies?.length ? `
@@ -311,6 +318,7 @@ async function openDetailsModal(name) {
           <div><span class="font-medium">Status:</span> ${plugin.installed ? (plugin.enabled ? 'Installed, enabled' : 'Installed, disabled') : 'Not installed'}</div>
           <div><span class="font-medium">Tools:</span> ${(plugin.tools || []).length}</div>
           <div><span class="font-medium">Dependencies:</span> ${plugin.dependencies?.length ? plugin.dependencies.map(escapeHtml).join(', ') : 'None'}</div>
+          <div class="sm:col-span-2"><span class="font-medium">Checksum:</span> ${plugin.checksum ? `<code class="font-mono text-xs break-all" title="sha256 of the local package files">sha256:${escapeHtml(plugin.checksum)}</code>` : '<span class="text-slate-500">No local package (installed from a built-in or removed package)</span>'}</div>
         </div>
         ${plugin.tools?.length ? `
           <div>

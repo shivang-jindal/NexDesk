@@ -185,4 +185,36 @@ describe('Marketplace', () => {
     writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ name: 'no-entry', entryPoint: 'missing.js' }));
     await assert.rejects(() => marketplace.install('no-entry'), /missing its entry point/);
   });
+
+  it('exposes deterministic sha256 checksums for local packages', () => {
+    writePackage('checksummed', {}, { 'lib/a.js': 'export const a = 1;' });
+
+    const first = marketplace.listCatalog().find(plugin => plugin.name === 'checksummed');
+    assert.match(first.checksum, /^[a-f0-9]{64}$/);
+    const second = marketplace.listCatalog().find(plugin => plugin.name === 'checksummed');
+    assert.strictEqual(first.checksum, second.checksum);
+
+    writeFileSync(path.join(packagesDir, 'checksummed', 'lib', 'a.js'), 'export const a = 2;');
+    const changed = marketplace.listCatalog().find(plugin => plugin.name === 'checksummed');
+    assert.notStrictEqual(first.checksum, changed.checksum);
+  });
+
+  it('writes and reads the local registry index with checksums', () => {
+    const index = marketplace.writeRegistryIndex();
+    assert.ok(Array.isArray(index.packages));
+    const entry = index.packages.find(plugin => plugin.name === 'checksummed');
+    assert.ok(entry);
+    assert.match(entry.checksum, /^[a-f0-9]{64}$/);
+
+    const onDisk = JSON.parse(readFileSync(marketplace.registryPath, 'utf8'));
+    assert.strictEqual(onDisk.packages.find(plugin => plugin.name === 'checksummed').checksum, entry.checksum);
+    assert.deepStrictEqual(
+      marketplace.readRegistryIndex().packages.map(plugin => plugin.name),
+      index.packages.map(plugin => plugin.name),
+    );
+
+    // Legacy index files written by the old tools.js generator stay readable.
+    writeFileSync(marketplace.registryPath, JSON.stringify({ version: 1, updated: 1, plugins: [{ name: 'legacy' }] }));
+    assert.strictEqual(marketplace.readRegistryIndex().packages[0].name, 'legacy');
+  });
 });
