@@ -108,6 +108,10 @@ export const api = {
   getPlugins: () => request('/plugins'),
   enablePlugin: (name) => request(`/plugins/${name}/enable`, { method: 'POST' }),
   disablePlugin: (name) => request(`/plugins/${name}/disable`, { method: 'POST' }),
+  getMarketplace: () => request('/marketplace'),
+  installPlugin: (name) => request('/marketplace/install', { method: 'POST', body: { name } }),
+  uninstallPlugin: (name) => request(`/plugins/${name}`, { method: 'DELETE' }),
+  updatePluginConfig: (name, config) => request(`/plugins/${name}/config`, { method: 'PATCH', body: { config } }),
 
   // Search
   search: (q, limit = 20) => request(`/search?q=${encodeURIComponent(q)}&limit=${limit}`),
@@ -175,6 +179,7 @@ export const api = {
   updateFocusSession: (id, data) => request(`/focus/sessions/${id}`, { method: 'PATCH', body: data }),
   pauseFocusSession: (id) => request(`/focus/sessions/${id}/pause`, { method: 'POST' }),
   resumeFocusSession: (id) => request(`/focus/sessions/${id}/resume`, { method: 'POST' }),
+  skipFocusPhase: (id) => request(`/focus/sessions/${id}/skip`, { method: 'POST' }),
   completeFocusSession: (id) => request(`/focus/sessions/${id}/complete`, { method: 'POST' }),
   cancelFocusSession: (id) => request(`/focus/sessions/${id}/cancel`, { method: 'POST' }),
   getFocusSessionBlocks: (id) => request(`/focus/sessions/${id}/blocks`),

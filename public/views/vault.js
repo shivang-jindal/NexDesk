@@ -101,8 +101,8 @@ function vaultRow(v, unlocked) {
     note: '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>',
   };
 
-  const tags = v.tags ? JSON.parse(v.tags) : [];
-  const meta = v.metadata ? JSON.parse(v.metadata) : {};
+  const tags = Array.isArray(v.tags) ? v.tags : safeJSON(v.tags, []);
+  const meta = v.metadata && typeof v.metadata === 'object' ? v.metadata : safeJSON(v.metadata, {});
   const isEncrypted = v.encrypted && !unlocked;
 
   return `
@@ -164,6 +164,16 @@ function emptyState() {
   `;
 }
 
+function safeJSON(value, fallback) {
+  if (value === null || value === undefined) return fallback;
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { return fallback; }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
 function formatDate(ts) {
   if (!ts) return 'Never';
   const d = new Date(ts * 1000);
@@ -205,8 +215,8 @@ function bindEvents(entries, unlocked) {
           form.value.value = '';
           form.value.placeholder = '[Encrypted - enter new value or unlock vault first]';
         }
-        form.metadata.value = JSON.stringify(JSON.parse(entry.metadata || '{}'), null, 2);
-        form.tags.value = entry.tags ? JSON.parse(entry.tags).join(', ') : '';
+        form.metadata.value = JSON.stringify(safeJSON(entry.metadata, {}), null, 2);
+        form.tags.value = safeJSON(entry.tags, []).join(', ');
       }
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -256,7 +266,7 @@ function bindEvents(entries, unlocked) {
   body?.querySelectorAll('.decrypt-vault').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = +btn.dataset.id;
-      await viewEntry(id, true);
+      await viewEntry(id);
     });
   });
 
@@ -286,57 +296,35 @@ function bindEvents(entries, unlocked) {
     });
   });
 
-  async function viewEntry(id, forceDecrypt = false) {
+  async function viewEntry(id) {
     try {
-      // Need master password for decryption
-      if (forceDecrypt || entries.find(v => v.id === id)?.encrypted) {
+      const summary = entries.find(v => v.id === id);
+      if (!summary) return toast.error('Entry not found');
+
+      // Encrypted entries need the master password in the X-Master-Password
+      // header; the API client attaches it to subsequent requests.
+      if (summary.encrypted) {
         const masterPassword = await Modal.prompt('Enter master password to decrypt:', '', { title: 'Decrypt Secret', type: 'password' });
         if (!masterPassword) return;
-        
-        const entry = await api.getVaultEntry(id);
-        if (!entry) return toast.error('Entry not found');
-        
-        let value = entry.value;
-        if (entry.encrypted) {
-          try {
-            // We need to decrypt on the client side, but the API returns encrypted value
-            // For now, show the entry and note it's encrypted
-            value = '[Encrypted - decryption requires server-side support]';
-          } catch {
-            return toast.error('Decryption failed');
-          }
-        }
-        
-        Modal.open(`
-          <div class="space-y-4">
-            <div>
-              <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${entry.name} (${entry.type})</label>
-              <textarea readonly rows="10" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white font-mono text-sm">${value}</textarea>
-            </div>
-            <div class="text-xs text-slate-500 dark:text-slate-400">
-              ${entry.encrypted ? '<span class="text-amber-600 dark:text-amber-400">🔒 This entry is encrypted</span>' : '<span class="text-green-600 dark:text-green-400">🔓 This entry is accessible</span>'}
-            </div>
-            <div class="flex justify-end">
-              <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white">Close</button>
-            </div>
-          </div>
-        `, { title: entry.name, size: 'md' });
-      } else {
-        const entry = await api.getVaultEntry(id);
-        if (entry) {
-          Modal.open(`
-            <div class="space-y-4">
-              <div>
-                <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${entry.name} (${entry.type})</label>
-                <textarea readonly rows="10" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white font-mono text-sm">${entry.value}</textarea>
-              </div>
-              <div class="flex justify-end">
-                <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white">Close</button>
-              </div>
-            </div>
-          `, { title: entry.name, size: 'md' });
-        }
+        api.setMasterPassword(masterPassword);
       }
+
+      const entry = await api.getVaultEntry(id);
+      const value = entry.value ?? '[Encrypted - master password required]';
+      Modal.open(`
+        <div class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">${escapeHtml(entry.name)} (${escapeHtml(entry.type)})</label>
+            <textarea readonly rows="10" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-slate-50 dark:bg-slate-700 text-slate-900 dark:text-white font-mono text-sm">${escapeHtml(value)}</textarea>
+          </div>
+          <div class="text-xs text-slate-500 dark:text-slate-400">
+            ${entry.encrypted ? '<span class="text-amber-600 dark:text-amber-400">🔒 This entry is encrypted</span>' : '<span class="text-green-600 dark:text-green-400">🔓 This entry is accessible</span>'}
+          </div>
+          <div class="flex justify-end">
+            <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium bg-primary-600 hover:bg-primary-700 text-white">Close</button>
+          </div>
+        </div>
+      `, { title: entry.name, size: 'md' });
     } catch (err) {
       toast.error(err.message);
     }

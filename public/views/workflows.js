@@ -38,7 +38,7 @@ export async function renderWorkflows(container) {
       </div>
     `;
 
-    bindEvents(workflows);
+    bindEvents(workflows, templates);
 
   } catch (err) {
     console.error('Workflows error:', err);
@@ -100,7 +100,7 @@ function formatDate(ts) {
   return d.toLocaleDateString();
 }
 
-function bindEvents(workflows) {
+function bindEvents(workflows, templates) {
   const grid = document.getElementById('workflows-grid');
   const newBtn = document.getElementById('new-workflow-btn');
   const firstBtn = document.getElementById('first-workflow-btn');
@@ -120,8 +120,9 @@ function bindEvents(workflows) {
         const data = {
           name: form.name.value.trim(),
           description: form.description.value.trim(),
-          nodes: [],
-          edges: [],
+          // The form only edits name/description; keep the graph intact.
+          nodes: isEdit ? workflow.nodes : [],
+          edges: isEdit ? workflow.edges : [],
         };
         if (!data.name) return toast.error('Name is required');
         try {
@@ -145,7 +146,29 @@ function bindEvents(workflows) {
   firstBtn?.addEventListener('click', () => openForm());
 
   templatesBtn?.addEventListener('click', () => {
-    Modal.open(templatesModalHTML(), { title: 'Workflow Templates', size: 'lg' });
+    if (!templates.length) return toast.info('No workflow templates are available');
+    Modal.open(templatesModalHTML(templates), { title: 'Workflow Templates', size: 'lg' });
+    document.querySelectorAll('.template-card').forEach(card => {
+      card.addEventListener('click', async () => {
+        const template = templates.find(t => t.id === card.dataset.template);
+        if (!template) return;
+        card.disabled = true;
+        try {
+          await api.createWorkflow({
+            name: template.name,
+            description: template.description,
+            nodes: template.nodes,
+            edges: template.edges,
+          });
+          toast.success(`Workflow created from "${template.name}"`);
+          Modal.open('');
+          renderWorkflows(document.getElementById('view-container'));
+        } catch (err) {
+          card.disabled = false;
+          toast.error(err.message);
+        }
+      });
+    });
   });
 
   grid?.querySelectorAll('.edit-workflow').forEach(btn => {
@@ -216,20 +239,18 @@ function workflowFormHTML(workflow) {
   `;
 }
 
-function templatesModalHTML() {
-  // Templates would be fetched from API - placeholder for now
+function templatesModalHTML(templates) {
   return `
     <div class="space-y-4">
       <p class="text-slate-600 dark:text-slate-400">Choose a template to start with:</p>
       <div class="grid gap-4 sm:grid-cols-2">
-        <button class="template-card p-4 border border-slate-200 dark:border-slate-600 rounded-xl hover:border-primary-300 dark:hover:border-primary-700 text-left" data-template="ai_research">
-          <h4 class="font-semibold text-slate-900 dark:text-white">AI Research Agent</h4>
-          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Research a topic and create a summary note</p>
-        </button>
-        <button class="template-card p-4 border border-slate-200 dark:border-slate-600 rounded-xl hover:border-primary-300 dark:hover:border-primary-700 text-left" data-template="task_breaker">
-          <h4 class="font-semibold text-slate-900 dark:text-white">Goal to Tasks</h4>
-          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Break down a goal into actionable tasks</p>
-        </button>
+        ${templates.map(t => `
+          <button class="template-card p-4 border border-slate-200 dark:border-slate-600 rounded-xl hover:border-primary-300 dark:hover:border-primary-700 text-left" data-template="${t.id}">
+            <h4 class="font-semibold text-slate-900 dark:text-white">${t.name}</h4>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${t.description}</p>
+            <p class="text-xs text-slate-400 mt-2">${t.nodes.length} nodes • ${t.edges.length} connections</p>
+          </button>
+        `).join('')}
       </div>
       <div class="flex justify-end pt-4 border-t border-slate-200 dark:border-slate-700">
         <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>

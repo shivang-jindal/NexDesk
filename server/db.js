@@ -22,7 +22,7 @@ class DB {
         name TEXT DEFAULT 'User',
         theme TEXT DEFAULT 'system',
         master_password_hash TEXT, -- scrypt hash for vault encryption
-        vault_unlocked INTEGER DEFAULT 0, -- session-based unlock state
+        vault_unlocked INTEGER DEFAULT 0, -- legacy: unlock state now lives on sessions
         created_at INTEGER DEFAULT (strftime('%s','now'))
       );
 
@@ -126,6 +126,7 @@ class DB {
         entry_point TEXT, -- relative to plugins dir
         enabled INTEGER DEFAULT 0,
         config TEXT DEFAULT '{}',
+        source TEXT DEFAULT 'builtin', -- 'builtin' ships with the repo, 'marketplace' was installed
         installed_at INTEGER DEFAULT (strftime('%s','now'))
       );
 
@@ -224,6 +225,10 @@ class DB {
       this.db.prepare('INSERT INTO users (name) VALUES (?)').run('Alex');
     }
 
+    // Incremental migrations for databases created by older versions.
+    this.ensureColumn('sessions', 'vault_unlocked', 'INTEGER DEFAULT 0');
+    this.ensureColumn('plugins', 'source', "TEXT DEFAULT 'builtin'");
+
     // seed demo projects
     const projCount = this.db.prepare('SELECT COUNT(*) c FROM projects').get().c;
     if (projCount === 0) {
@@ -254,6 +259,13 @@ class DB {
   prepare(sql) { return this.db.prepare(sql); }
   exec(sql) { return this.db.exec(sql); }
   close() { this.db.close(); }
+
+  ensureColumn(table, column, definition) {
+    const columns = this.db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+    if (!columns.includes(column)) {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
 }
 
 export const db = new DB();

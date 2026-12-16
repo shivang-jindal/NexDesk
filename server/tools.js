@@ -3,10 +3,12 @@ import db from './db.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { createMarketplace } from './marketplace-core.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PLUGINS_DIR = path.join(__dirname, '..', 'plugins');
-const MARKETPLACE_DIR = path.join(__dirname, '..', 'plugins', '.marketplace');
+// NEXDESK_PLUGINS_DIR lets tests point the registry at a temp folder.
+const PLUGINS_DIR = process.env.NEXDESK_PLUGINS_DIR || path.join(__dirname, '..', 'plugins');
+const MARKETPLACE_DIR = path.join(PLUGINS_DIR, '.marketplace');
 
 class ToolRegistry {
   constructor() {
@@ -14,6 +16,13 @@ class ToolRegistry {
     this.plugins = new Map(); // pluginId -> { manifest, tools, hooks, dependencies }
     this.hooks = new Map(); // hookName -> Set<callback>
     this.executionOrder = []; // For dependency resolution
+    this.marketplace = createMarketplace({
+      database: db,
+      pluginsDir: PLUGINS_DIR,
+      loadPlugin: (name) => this.loadPlugin(name),
+      reload: async () => { await this.loadAll(); },
+      logger: console,
+    });
   }
 
   // Hook system
@@ -69,6 +78,12 @@ class ToolRegistry {
   }
 
   async loadAll() {
+    // Reloading (after enable/disable/install/uninstall) must not keep stale
+    // tools or hooks from the previous pass.
+    this.tools.clear();
+    this.plugins.clear();
+    this.hooks.clear();
+
     // Load from DB
     const rows = db.prepare(`
       SELECT t.*, p.name as plugin_name, p.entry_point as plugin_entry
@@ -168,23 +183,40 @@ class ToolRegistry {
     }
     
     // Upsert in DB
-    let pluginRow = db.prepare('SELECT id FROM plugins WHERE name = ?').get(name);
+    let pluginRow = db.prepare('SELECT * FROM plugins WHERE name = ?').get(name);
     if (!pluginRow) {
-      pluginRow = db.prepare('INSERT INTO plugins (name, version, description, entry_point, enabled, config) VALUES (?,?,?,?,?,?)')
-        .run(name, manifest.version || '1.0.0', manifest.description || '', manifest.entryPoint || 'index.js', manifest.enabled ? 1 : 0, JSON.stringify(manifest.config || {}));
+      const inserted = db.prepare('INSERT INTO plugins (name, version, description, entry_point, enabled, config, source) VALUES (?,?,?,?,?,?,?)')
+        .run(name, manifest.version || '1.0.0', manifest.description || '', manifest.entryPoint || 'index.js', manifest.enabled === false ? 0 : 1, JSON.stringify(manifest.config || {}), 'builtin');
+      pluginRow = db.prepare('SELECT * FROM plugins WHERE id = ?').get(inserted.lastInsertRowid);
     } else {
-      db.prepare('UPDATE plugins SET version=?, description=?, entry_point=?, enabled=?, config=? WHERE id=?')
-        .run(manifest.version || '1.0.0', manifest.description || '', manifest.entryPoint || 'index.js', manifest.enabled ? 1 : 0, JSON.stringify(manifest.config || {}), pluginRow.id);
+      // Never overwrite the enabled flag or user config: a restart must not
+      // re-enable a disabled plugin or discard marketplace configuration.
+      db.prepare('UPDATE plugins SET version=?, description=?, entry_point=? WHERE id=?')
+        .run(manifest.version || '1.0.0', manifest.description || '', manifest.entryPoint || 'index.js', pluginRow.id);
     }
-    const pluginId = pluginRow.id || pluginRow.lastInsertRowid;
-    
+    const pluginId = pluginRow.id;
+    const config = { ...(manifest.config || {}), ...parseConfig(pluginRow.config) };
+    const pluginMeta = {
+      manifest: { ...manifest, config },
+      tools: [],
+      hooks: {},
+      id: pluginId,
+      dependencies: manifest.dependencies || [],
+      config,
+      enabled: !!pluginRow.enabled,
+    };
+    this.plugins.set(name, pluginMeta);
+
+    // Disabled plugins stay visible in the catalog but expose no tools.
+    if (!pluginRow.enabled) return pluginMeta;
+
     // Load the plugin module
     const entryPath = path.join(pluginPath, manifest.entryPoint || 'index.js');
-    if (!existsSync(entryPath)) return;
+    if (!existsSync(entryPath)) return pluginMeta;
     const mod = await import('file://' + entryPath);
-    const tools = mod.tools || mod.default?.tools || [];
+    const pluginTools = mod.tools || mod.default?.tools || [];
     const hooks = mod.hooks || mod.default?.hooks || {};
-    
+
     // Register hooks from plugin
     for (const [hookName, callbacks] of Object.entries(hooks)) {
       const cbArray = Array.isArray(callbacks) ? callbacks : [callbacks];
@@ -192,16 +224,19 @@ class ToolRegistry {
         this.registerHook(hookName, cb.callback, cb.priority || 0);
       }
     }
-    
-    for (const tool of tools) {
+
+    for (const tool of pluginTools) {
       const handlerKey = typeof tool.handler === 'function' ? `__inline__${tool.name}` : tool.handler;
       db.prepare('INSERT OR REPLACE INTO tools (plugin_id, name, description, schema, handler) VALUES (?,?,?,?,?)')
         .run(pluginId, tool.name, tool.description || '', JSON.stringify(tool.schema), handlerKey);
       this.registerTool(tool.name, tool.schema, tool.handler, name);
     }
-    
-    this.plugins.set(name, { manifest, tools, hooks, id: pluginId, dependencies: manifest.dependencies || [] });
+
+    pluginMeta.tools = pluginTools;
+    pluginMeta.hooks = hooks;
+    this.plugins.set(name, pluginMeta);
     await this.updateMarketplaceIndex();
+    return pluginMeta;
   }
 
   registerTool(name, schema, handler, plugin) {
@@ -237,7 +272,10 @@ class ToolRegistry {
   async execute(name, args, context = {}) {
     const tool = this.tools.get(name);
     if (!tool) throw new Error(`Tool not found: ${name}`);
-    
+
+    // Plugin config is available to every handler through the context.
+    context = { ...context, pluginConfig: this.plugins.get(tool.plugin)?.config || {} };
+
     // Pre-execution hooks
     context = await this.runHook('tool:before', { toolName: name, args, context });
     
@@ -306,41 +344,30 @@ class ToolRegistry {
     return results;
   }
 
-  async installPlugin(name, source) {
-    // In a real implementation, this would download from a registry
-    // For now, just create the plugin directory structure
-    const pluginPath = path.join(PLUGINS_DIR, name);
-    if (existsSync(pluginPath)) throw new Error(`Plugin ${name} already exists`);
-    
-    const { mkdirSync } = await import('node:fs');
-    mkdirSync(pluginPath, { recursive: true });
-    
-    // Create basic manifest
-    const manifest = {
-      name,
-      version: '1.0.0',
-      description: `Installed plugin: ${name}`,
-      entryPoint: 'index.js',
-      enabled: true,
-      config: {},
-      dependencies: [],
-      tags: ['community'],
-      author: 'Community',
-    };
-    
-    writeFileSync(path.join(pluginPath, 'manifest.json'), JSON.stringify(manifest, null, 2));
-    
-    // Create basic index.js
-    const indexJs = `// ${name} plugin
-const tools = [];
+  // Marketplace: real local packages, see marketplace-core.js
+  async getMarketplace() {
+    return this.marketplace.listCatalog();
+  }
 
-export default { tools };
-`;
-    writeFileSync(path.join(pluginPath, 'index.js'), indexJs);
-    
-    // Load the new plugin
-    await this.loadPlugin(name);
-    return this.getPluginInfo(name);
+  async installPlugin(name) {
+    return this.marketplace.install(name);
+  }
+
+  async uninstallPlugin(name) {
+    return this.marketplace.uninstall(name);
+  }
+
+  setPluginConfig(name, config) {
+    return this.marketplace.setConfig(name, config);
+  }
+}
+
+function parseConfig(value) {
+  try {
+    const parsed = JSON.parse(value || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
   }
 }
 

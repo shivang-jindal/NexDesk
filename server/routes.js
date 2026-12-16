@@ -4,7 +4,7 @@ import tools from './tools.js';
 import { createRhode } from './rhode.js';
 import { embed } from './embeddings.js';
 import { listProviders, getProvider } from './ai-gateway.js';
-import { encrypt, decrypt, verifyPassword, hashPassword, isEncrypted } from './crypto.js';
+import { verifyPassword, hashPassword } from './crypto.js';
 import { randomBytes } from 'node:crypto';
 import workflows from './workflows.js';
 import knowledgeGraph, { ENTITY_TYPES, RELATIONSHIP_TYPES } from './knowledge-graph.js';
@@ -16,10 +16,22 @@ import nlQuery, { QUERY_TYPES, SCHEMA_CONTEXT } from './nl-query.js';
 import agentSystem, { AGENT_TYPES } from './agents.js';
 import backups, { BACKUP_TYPES } from './backups.js';
 import dataPortability from './data-portability.js';
+import {
+  getMasterPassword,
+  isVaultUnlocked,
+  setVaultUnlocked,
+  encryptSecret,
+  presentVaultEntry,
+} from './vault-core.js';
 import { existsSync } from 'node:fs';
 
 // Session duration: 30 days
 const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000;
+
+function parseJSONColumn(value, fallback = {}) {
+  if (value && typeof value === 'object') return value;
+  try { return JSON.parse(value); } catch { return fallback; }
+}
 
 // Authentication middleware
 function requireAuth(req, res, next) {
@@ -77,7 +89,6 @@ export function registerRoutes(app) {
     const existing = db.prepare('SELECT 1 FROM users WHERE name = ?').get(name);
     if (existing) return res.status(409).json({ error: 'User already exists' });
     
-    const passwordHash = hashPassword(password);
     const masterHash = hashPassword(password); // Same for now, could be separate
     const r = db.prepare('INSERT INTO users (name, master_password_hash) VALUES (?,?)').run(name, masterHash);
     
@@ -125,25 +136,25 @@ export function registerRoutes(app) {
     }
   });
 
-  // Vault unlock/lock
+  // Vault unlock/lock. Unlock state belongs to the login session, so two
+  // browsers signed in as the same user do not unlock each other.
   app.post('/api/vault/unlock', requireAuth, (req, res) => {
     const { password } = req.body;
     const user = db.prepare('SELECT master_password_hash FROM users WHERE id = ?').get(req.user.id);
-    if (!user || !verifyPassword(password, user.master_password_hash)) {
+    if (!user?.master_password_hash || !verifyPassword(password, user.master_password_hash)) {
       return res.status(401).json({ error: 'Incorrect master password' });
     }
-    db.prepare('UPDATE users SET vault_unlocked = 1 WHERE id = ?').run(req.user.id);
-    res.json({ ok: true });
+    setVaultUnlocked(db, req.sessionId, true);
+    res.json({ ok: true, unlocked: true });
   });
 
   app.post('/api/vault/lock', requireAuth, (req, res) => {
-    db.prepare('UPDATE users SET vault_unlocked = 0 WHERE id = ?').run(req.user.id);
-    res.json({ ok: true });
+    setVaultUnlocked(db, req.sessionId, false);
+    res.json({ ok: true, unlocked: false });
   });
 
   app.get('/api/vault/status', requireAuth, (req, res) => {
-    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
-    res.json({ unlocked: !!user?.vault_unlocked });
+    res.json({ unlocked: isVaultUnlocked(db, req.sessionId) });
   });
 
   // ---- Settings ----
@@ -358,17 +369,53 @@ export function registerRoutes(app) {
   });
   app.get('/api/plugins', optionalAuth, (_, res) => {
     const rows = db.prepare('SELECT * FROM plugins ORDER BY name').all();
-    res.json(rows.map(r => ({ ...r, config: JSON.parse(r.config), tools: tools.getAllTools().filter(t => t.plugin === r.name) })));
+    res.json(rows.map(r => ({ ...r, config: parseJSONColumn(r.config), tools: tools.getAllTools().filter(t => t.plugin === r.name) })));
   });
-  app.post('/api/plugins/:name/enable', optionalAuth, (req, res) => {
+  app.post('/api/plugins/:name/enable', optionalAuth, async (req, res) => {
+    const row = db.prepare('SELECT id FROM plugins WHERE name = ?').get(req.params.name);
+    if (!row) return res.status(404).json({ error: 'Plugin not found' });
     db.prepare('UPDATE plugins SET enabled=1 WHERE name=?').run(req.params.name);
-    tools.loadAll();
+    await tools.loadAll();
     res.json({ ok: true });
   });
-  app.post('/api/plugins/:name/disable', optionalAuth, (req, res) => {
+  app.post('/api/plugins/:name/disable', optionalAuth, async (req, res) => {
+    const row = db.prepare('SELECT id FROM plugins WHERE name = ?').get(req.params.name);
+    if (!row) return res.status(404).json({ error: 'Plugin not found' });
     db.prepare('UPDATE plugins SET enabled=0 WHERE name=?').run(req.params.name);
-    tools.loadAll();
+    await tools.loadAll();
     res.json({ ok: true });
+  });
+  app.patch('/api/plugins/:name/config', optionalAuth, (req, res) => {
+    try {
+      res.json(tools.setPluginConfig(req.params.name, req.body.config));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  app.delete('/api/plugins/:name', optionalAuth, async (req, res) => {
+    try {
+      res.json(await tools.uninstallPlugin(req.params.name));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  // ---- Marketplace ----
+  // Local packages only: plugins/.marketplace/packages/<name>. There is no
+  // remote registry, so nothing is advertised as installable without a package.
+  app.get('/api/marketplace', optionalAuth, async (_, res) => {
+    try {
+      res.json(await tools.getMarketplace());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+  app.post('/api/marketplace/install', optionalAuth, async (req, res) => {
+    try {
+      res.json(await tools.installPlugin(req.body.name));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
   });
 
   // ---- Sustainability ----
@@ -485,120 +532,90 @@ export function registerRoutes(app) {
   });
 
   // ---- Developer Vault (with encryption) ----
-  // List vault entries (without values, or decrypted if unlocked)
-  app.get('/api/vault', requireAuth, async (req, res) => {
-    const user = db.prepare('SELECT vault_unlocked, master_password_hash FROM users WHERE id = ?').get(req.user.id);
+  // List vault entries. Encrypted values are only decrypted when the session is
+  // unlocked AND the master password arrives in the X-Master-Password header.
+  app.get('/api/vault', requireAuth, (req, res) => {
+    const unlocked = isVaultUnlocked(db, req.sessionId);
+    const masterPassword = getMasterPassword(req);
     const entries = db.prepare('SELECT id, name, type, value, encrypted, metadata, tags, created_at, updated_at FROM developer_vault ORDER BY updated_at DESC').all();
-    
-    const result = entries.map(e => {
-      let value = e.value;
-      let showValue = false;
-      
-      // If vault is unlocked and value is encrypted, decrypt it
-      if (user.vault_unlocked && e.encrypted) {
-        try {
-          value = decrypt(e.value, req.body.masterPassword || ''); // Will need master password from client
-          showValue = true;
-        } catch {
-          value = '[encrypted]';
-        }
-      } else if (e.encrypted) {
-        value = '[encrypted]';
-      } else {
-        showValue = true;
-      }
-      
-      return {
-        id: e.id,
-        name: e.name,
-        type: e.type,
-        value: showValue ? value : undefined,
-        encrypted: e.encrypted,
-        metadata: JSON.parse(e.metadata || '{}'),
-        tags: JSON.parse(e.tags || '[]'),
-        created_at: e.created_at,
-        updated_at: e.updated_at
-      };
-    });
-    
+
+    const result = entries.map(e => presentVaultEntry(e, { unlocked, masterPassword }));
+    const broken = result.find(e => e.decryptError);
+    if (broken) {
+      return res.status(400).json({ error: `Decryption failed for "${broken.name}": ${broken.decryptError}` });
+    }
     res.json(result);
   });
 
   // Get single vault entry with decrypted value
-  app.get('/api/vault/:id', requireAuth, async (req, res) => {
-    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+  app.get('/api/vault/:id', requireAuth, (req, res) => {
+    const unlocked = isVaultUnlocked(db, req.sessionId);
     const entry = db.prepare('SELECT * FROM developer_vault WHERE id = ?').get(req.params.id);
     if (!entry) return res.status(404).json({ error: 'Not found' });
-    
-    let value = entry.value;
-    if (user.vault_unlocked && entry.encrypted) {
-      try {
-        // Master password should be sent in request body or header
-        const masterPassword = req.headers['x-master-password'] || req.body.masterPassword;
-        if (!masterPassword) return res.status(400).json({ error: 'Master password required' });
-        value = decrypt(entry.value, masterPassword);
-      } catch {
-        return res.status(400).json({ error: 'Decryption failed' });
-      }
-    } else if (entry.encrypted && !user.vault_unlocked) {
-      return res.status(403).json({ error: 'Vault is locked' });
+
+    if (entry.encrypted) {
+      if (!unlocked) return res.status(403).json({ error: 'Vault is locked' });
+      const masterPassword = getMasterPassword(req);
+      if (!masterPassword) return res.status(400).json({ error: 'Master password required in the X-Master-Password header' });
+      const shaped = presentVaultEntry(entry, { unlocked, masterPassword });
+      if (shaped.decryptError) return res.status(400).json({ error: shaped.decryptError });
+      return res.json(shaped);
     }
-    
-    res.json({
-      id: entry.id,
-      name: entry.name,
-      type: entry.type,
-      value,
-      metadata: JSON.parse(entry.metadata || '{}'),
-      tags: JSON.parse(entry.tags || '[]'),
-      created_at: entry.created_at,
-      updated_at: entry.updated_at
-    });
+
+    res.json(presentVaultEntry(entry, { unlocked, masterPassword: getMasterPassword(req) }));
   });
 
-  // Add vault entry (encrypt if vault unlocked)
-  app.post('/api/vault', requireAuth, async (req, res) => {
-    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+  // Add vault entry (encrypted when the session vault is unlocked)
+  app.post('/api/vault', requireAuth, (req, res) => {
+    const unlocked = isVaultUnlocked(db, req.sessionId);
     const { name, type, value, metadata, tags } = req.body;
-    
+    if (!name || value === undefined) return res.status(400).json({ error: 'name and value are required' });
+
     let storedValue = value;
     let encrypted = 0;
-    
-    if (user.vault_unlocked) {
-      const masterPassword = req.headers['x-master-password'] || req.body.masterPassword;
-      if (masterPassword) {
-        storedValue = encrypt(value, masterPassword);
-        encrypted = 1;
+
+    if (unlocked) {
+      const masterPassword = getMasterPassword(req);
+      if (!masterPassword) {
+        return res.status(400).json({ error: 'Master password required in the X-Master-Password header to store a secret while the vault is unlocked' });
       }
+      storedValue = encryptSecret(value, masterPassword);
+      encrypted = 1;
     }
-    
+
     const r = db.prepare('INSERT INTO developer_vault (name, type, value, encrypted, metadata, tags) VALUES (?,?,?,?,?,?)')
-      .run(name, type, storedValue, encrypted, JSON.stringify(metadata || {}), JSON.stringify(tags || []));
+      .run(name, type || 'note', storedValue, encrypted, JSON.stringify(metadata || {}), JSON.stringify(tags || []));
     res.json({ id: r.lastInsertRowid, encrypted });
   });
 
   // Update vault entry
-  app.patch('/api/vault/:id', requireAuth, async (req, res) => {
-    const user = db.prepare('SELECT vault_unlocked FROM users WHERE id = ?').get(req.user.id);
+  app.patch('/api/vault/:id', requireAuth, (req, res) => {
+    const unlocked = isVaultUnlocked(db, req.sessionId);
     const entry = db.prepare('SELECT * FROM developer_vault WHERE id = ?').get(req.params.id);
     if (!entry) return res.status(404).json({ error: 'Not found' });
-    
+
     const fields = [], vals = [];
     for (const k of ['name', 'type', 'value', 'metadata', 'tags']) {
-      if (req.body[k] !== undefined) {
-        let val = req.body[k];
-        if (k === 'value' && user.vault_unlocked) {
-          const masterPassword = req.headers['x-master-password'] || req.body.masterPassword;
-          if (masterPassword) {
-            val = encrypt(val, masterPassword);
-            fields.push('encrypted=?');
-            vals.push(1);
-          }
+      if (req.body[k] === undefined) continue;
+      let val = req.body[k];
+      if (k === 'value') {
+        if (entry.encrypted && !unlocked) {
+          return res.status(403).json({ error: 'Unlock the vault before changing an encrypted value' });
         }
-        fields.push(`${k}=?`);
-        vals.push(k === 'metadata' || k === 'tags' ? JSON.stringify(val) : val);
+        if (unlocked) {
+          const masterPassword = getMasterPassword(req);
+          if (!masterPassword) {
+            return res.status(400).json({ error: 'Master password required in the X-Master-Password header to encrypt the new value' });
+          }
+          val = encryptSecret(val, masterPassword);
+          fields.push('encrypted=?');
+          vals.push(1);
+        }
       }
+      fields.push(`${k}=?`);
+      vals.push(k === 'metadata' || k === 'tags' ? JSON.stringify(val) : val);
     }
+    if (!fields.length) return res.status(400).json({ error: 'No fields to update' });
     fields.push('updated_at=strftime(\'%s\',\'now\')');
     vals.push(req.params.id);
     db.prepare(`UPDATE developer_vault SET ${fields.join(',')} WHERE id=?`).run(...vals);
@@ -980,6 +997,16 @@ export function registerRoutes(app) {
     }
   });
 
+  app.post('/api/focus/sessions/:id/skip', optionalAuth, async (req, res) => {
+    try {
+      const session = await focusManager.skipPhase(req.params.id);
+      if (!session) return res.status(400).json({ error: 'Cannot skip this session' });
+      res.json(session);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   app.post('/api/focus/sessions/:id/complete', optionalAuth, async (req, res) => {
     try {
       const session = await focusManager.completeSession(req.params.id);
@@ -1034,14 +1061,6 @@ export function registerRoutes(app) {
       const sound = await focusManager.setSound(req.params.id, soundId, volume);
       if (!sound) return res.status(400).json({ error: 'Invalid sound' });
       res.json(sound);
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  app.get('/api/focus/sounds', optionalAuth, async (_, res) => {
-    try {
-      res.json(focusManager.getSounds());
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
