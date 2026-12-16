@@ -47,7 +47,7 @@ export async function renderMarketplace(container) {
 
         <div class="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-900/20 p-4 text-sm text-amber-800 dark:text-amber-300">
           This marketplace installs only from local packages in <code class="font-mono">plugins/.marketplace/packages/</code>: there is no remote registry and nothing is fetched from the network.
-          The local registry index (<code class="font-mono">plugins/.marketplace/index.json</code>) lists ${registryCount} entr${registryCount === 1 ? 'y' : 'ies'} with sha256 checksums${registryUpdated ? `, last written ${escapeHtml(registryUpdated)}` : ''}.
+          The local registry index (<code class="font-mono">plugins/.marketplace/index.json</code>) lists ${registryCount} entr${registryCount === 1 ? 'y' : 'ies'}; every local package carries a sha256 checksum${registryUpdated ? `, last written ${escapeHtml(registryUpdated)}` : ''}.
         </div>
 
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-6">
