@@ -10,9 +10,12 @@ A local-first, modular office workstation that combines development tools, acade
 - **Calendar** — Monthly view, upcoming events list, all-day events, color coding
 - **Search** — Global semantic + keyword search across notes, tasks, projects
 - **Sustainability** — Carbon footprint & energy logging with 30/90-day trends, an inline SVG trend chart, and editable/deletable daily entries
-- **Developer Vault** — Encrypted storage for SSH keys, API tokens, certificates, passwords
-- **Backups** — Real SQLite snapshots, JSON exports and Markdown exports written to disk, with download/delete, retention pruning and an automated schedule
+- **Developer Vault** — Encrypted storage for SSH keys, API tokens, certificates, passwords; unlock is per login session and secrets are encrypted with the master password
+- **Backups** — Real SQLite snapshots, JSON exports and Markdown exports written to disk, with download/delete, restore, retention pruning and an automated schedule
 - **Data portability** — Full JSON export/import, AES-256-GCM encrypted exports, and a guarded workspace reset
+- **Focus Mode** — Server-synced Pomodoro sessions with pause/resume/skip, per-phase countdowns, streaks and a 7-day analytics chart
+- **AI Workflows** — Node-based workflow engine with real executors (triggers, AI actions, logic, data, output) and honest failures for unsupported nodes
+- **Plugin Marketplace** — Install, configure, enable/disable and uninstall plugins from local packages
 
 ### AI Assistant (Rhode)
 - **Multi-provider** — OpenAI, Anthropic, Ollama (local), LM Studio (local), custom endpoints
@@ -63,9 +66,14 @@ NexDesk/
 │   ├── ai-gateway.js    # Multi-provider AI abstraction
 │   ├── embeddings.js    # Local ONNX embeddings (RAG)
 │   ├── rhode.js         # Rhode AI assistant
-│   ├── backup-core.js   # Backup/export/retention logic (injectable DB)
+│   ├── backup-core.js   # Backup/export/restore/retention logic (injectable DB)
 │   ├── backups.js       # App-wired backup service + scheduler
 │   ├── data-portability-core.js # Export/import/encrypted/reset logic
+│   ├── focus-core.js    # Focus engine: countdown, phases, analytics (injectable DB)
+│   ├── workflow-core.js # Workflow graph engine + execution records
+│   ├── workflow-executors.js # Node executors and the unsupported-type list
+│   ├── marketplace-core.js # Local package install/uninstall/config
+│   ├── vault-core.js    # Session-scoped unlock state + secret encryption
 │   └── tools.js         # Plugin tool registry
 ├── plugins/
 │   ├── core-tools/      # Built-in: projects, tasks, notes, calendar, vault, etc.
@@ -84,8 +92,13 @@ NexDesk/
 ├── test/
 │   ├── basic.test.js         # Database + utility unit tests
 │   ├── integration.test.js   # Schema-level integration tests
-│   ├── backup.test.js       # Backup/export/retention/schedule tests
+│   ├── backup.test.js       # Backup/export/restore/retention/schedule tests
 │   ├── data-portability.test.js # Export/import/encryption/reset tests
+│   ├── focus.test.js        # Focus timing, pause/skip sync, analytics tests
+│   ├── marketplace.test.js  # Plugin install/uninstall/config tests
+│   ├── vault.test.js        # Vault unlock state and encryption tests
+│   ├── vault-routes.test.js # HTTP-level vault auth on a temp DB
+│   ├── workflow-executors.test.js # Workflow engine and executor tests
 │   ├── chart-utils.test.js   # Sustainability chart math tests
 │   └── run.mjs              # Legacy standalone inline runner
 ├── data/                # SQLite database (created at runtime)
@@ -146,6 +159,7 @@ Environment variables (optional):
 - `PORT` — HTTP port (default `3456`)
 - `NEXDESK_DB_PATH` — SQLite database file (default `data/nexdesk.db`)
 - `NEXDESK_BACKUP_DIR` — where backup files are written (default `data/backups`)
+- `NEXDESK_PLUGINS_DIR` — plugin folder (default `plugins/`)
 
 ## 🧪 Testing
 
@@ -169,7 +183,7 @@ The npm script previously pointed at `test/` as a module path, which fails on No
 
 - API keys stored in local SQLite (encrypt in production)
 - No telemetry, no external requests unless you configure AI providers
-- Vault values not encrypted in this demo — add encryption for production use
+- Vault secrets are encrypted with AES-256-GCM using a key derived from the master password; unlock state is stored per login session and the master password is only held in memory and sent via the `X-Master-Password` header
 - CORS: configure for your deployment
 
 ## 🗺️ Roadmap
@@ -178,7 +192,6 @@ The npm script previously pointed at `test/` as a module path, which fails on No
 - [ ] Mobile-responsive PWA
 - [ ] Team workspaces with auth
 - [ ] Git integration (commits, PRs, issues)
-- [ ] Plugin marketplace
 - [ ] Voice input for Rhode
 - [ ] Custom dashboard widgets
 
