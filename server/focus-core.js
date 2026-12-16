@@ -29,7 +29,10 @@ export const AMBIENT_SOUNDS = {
   binaural_relax: { name: 'Binaural Relax (8Hz)', file: '/sounds/binaural-8hz.mp3', volume: 0.3 },
 };
 
-const UPDATABLE_FIELDS = new Set(['notes', 'ambient_sound', 'sound_volume', 'phase', 'current_cycle', 'cycles', 'work_duration', 'break_duration', 'status']);
+// Fields that are safe to change through the generic PATCH endpoint. Timing and
+// status changes must go through pause/resume/skip/complete/cancel so the
+// countdown state and the server timers stay consistent.
+const UPDATABLE_FIELDS = new Set(['notes', 'ambient_sound', 'sound_volume']);
 const MAX_PHASE_SECONDS = 24 * 60 * 60;
 
 export function createFocusManager({ database, now = () => Date.now() } = {}) {
@@ -55,6 +58,7 @@ class FocusManager {
         status TEXT DEFAULT 'active', -- 'active', 'paused', 'completed', 'cancelled'
         work_duration INTEGER NOT NULL,
         break_duration INTEGER NOT NULL,
+        long_break_duration INTEGER,
         cycles INTEGER DEFAULT 1,
         current_cycle INTEGER DEFAULT 1,
         phase TEXT DEFAULT 'work', -- 'work', 'break', 'long_break'
@@ -107,6 +111,7 @@ class FocusManager {
     for (const [column, definition] of [
       ['phase_started_at', 'INTEGER'],
       ['phase_elapsed', 'INTEGER DEFAULT 0'],
+      ['long_break_duration', 'INTEGER'],
     ]) {
       const columns = this.database.prepare('PRAGMA table_info(focus_sessions)').all().map(c => c.name);
       if (!columns.includes(column)) this.database.exec(`ALTER TABLE focus_sessions ADD COLUMN ${column} ${definition}`);
@@ -115,11 +120,15 @@ class FocusManager {
 
   // ---- Timing helpers ----
   phaseDurationMs(session) {
-    const seconds = session.phase === 'work'
-      ? session.work_duration
-      : session.phase === 'long_break'
-        ? Number(session.break_duration) * 3
-        : session.break_duration;
+    let seconds = session.break_duration;
+    if (session.phase === 'work') {
+      seconds = session.work_duration;
+    } else if (session.phase === 'long_break') {
+      // Explicit value when present. Legacy rows fall back to the old
+      // pomodoro assumption (3x a short break); other types use their break.
+      if (session.long_break_duration != null) seconds = session.long_break_duration;
+      else if (session.type === 'pomodoro') seconds = Number(session.break_duration) * 3;
+    }
     return Math.max(0, Number(seconds) || 0) * 1000;
   }
 
@@ -142,9 +151,11 @@ class FocusManager {
 
     const workDuration = Number(options.workDuration ?? config.workDuration);
     const breakDuration = Number(options.breakDuration ?? config.breakDuration);
+    const longBreakDuration = Number(options.longBreakDuration ?? config.longBreakDuration ?? breakDuration);
     const cycles = Number(options.cycles ?? config.cycles ?? 1);
     if (!Number.isFinite(workDuration) || workDuration < 0 || workDuration > MAX_PHASE_SECONDS) throw new Error('workDuration must be between 0 and 86400 seconds');
     if (!Number.isFinite(breakDuration) || breakDuration < 0 || breakDuration > MAX_PHASE_SECONDS) throw new Error('breakDuration must be between 0 and 86400 seconds');
+    if (!Number.isFinite(longBreakDuration) || longBreakDuration < 0 || longBreakDuration > MAX_PHASE_SECONDS) throw new Error('longBreakDuration must be between 0 and 86400 seconds');
     if (!Number.isInteger(cycles) || cycles < 1 || cycles > 100) throw new Error('cycles must be an integer between 1 and 100');
 
     // Break-only session types start in the break phase instead of a zero-length work phase.
@@ -167,11 +178,11 @@ class FocusManager {
 
     const id = randomBytes(16).toString('hex');
     this.database.prepare(`
-      INSERT INTO focus_sessions (id, user_id, type, status, work_duration, break_duration, cycles, current_cycle, phase, started_at, ambient_sound, sound_volume, notes, phase_started_at, phase_elapsed)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      INSERT INTO focus_sessions (id, user_id, type, status, work_duration, break_duration, long_break_duration, cycles, current_cycle, phase, started_at, ambient_sound, sound_volume, notes, phase_started_at, phase_elapsed)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(
       id, userId, session.type, session.status,
-      session.workDuration, session.breakDuration, session.cycles,
+      session.workDuration, session.breakDuration, longBreakDuration, session.cycles,
       session.currentCycle, session.phase, session.startedAt,
       session.ambientSound, session.soundVolume, session.notes, startedAt, 0
     );
@@ -209,7 +220,7 @@ class FocusManager {
   async updateSession(id, updates) {
     const fields = [], values = [];
     for (const [key, value] of Object.entries(updates || {})) {
-      if (!UPDATABLE_FIELDS.has(key)) throw new Error(`Unsupported focus session field: ${key}`);
+      if (!UPDATABLE_FIELDS.has(key)) throw new Error(`Unsupported focus session field: ${key}. Use the pause/resume/skip/complete/cancel endpoints to change session state.`);
       fields.push(`${key} = ?`);
       values.push(value);
     }
@@ -249,7 +260,9 @@ class FocusManager {
   async completeSession(id) {
     const session = await this.getSession(id);
     if (!session) return null;
-    if (session.status === 'completed') return session;
+    // Only a running or paused session can be completed; a terminal session is
+    // returned unchanged instead of being resurrected with fresh totals.
+    if (!['active', 'paused'].includes(session.status)) return session;
 
     const elapsed = Math.min(this.elapsedInPhase(session), this.phaseDurationMs(session));
     const work = (session.total_work_time || 0) + (session.phase === 'work' ? elapsed : 0);
@@ -268,7 +281,7 @@ class FocusManager {
   async cancelSession(id) {
     const session = await this.getSession(id);
     if (!session) return null;
-    if (session.status === 'cancelled') return session;
+    if (!['active', 'paused'].includes(session.status)) return session;
 
     const elapsed = Math.min(this.elapsedInPhase(session), this.phaseDurationMs(session));
     const work = (session.total_work_time || 0) + (session.phase === 'work' ? elapsed : 0);

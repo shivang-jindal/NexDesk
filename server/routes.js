@@ -943,7 +943,7 @@ export function registerRoutes(app) {
       const session = await focusManager.startSession(userId, req.body);
       res.json(session);
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      res.status(400).json({ error: e.message });
     }
   });
 
@@ -973,7 +973,7 @@ export function registerRoutes(app) {
       const session = await focusManager.updateSession(req.params.id, req.body);
       res.json(session);
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      res.status(400).json({ error: e.message });
     }
   });
 
