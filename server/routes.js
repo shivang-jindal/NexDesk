@@ -490,6 +490,25 @@ export function registerRoutes(app) {
     if (!existsSync(record.path)) return res.status(404).json({ error: 'Backup file is missing from disk' });
     res.download(record.path, record.path.split(/[\\/]/).pop());
   });
+  // Restore workspace rows from a SQLite snapshot or JSON export. Account and
+  // session state is never restored, so a restore cannot lock the user out.
+  app.post('/api/backups/:id/restore', optionalAuth, async (req, res) => {
+    try {
+      const mode = req.body?.mode || 'merge';
+      const { type, payload } = backups.readRestorePayload(Number(req.params.id));
+      const result = dataPortability.importAll(payload, { mode });
+      // Plugin rows may have been restored too; reload so the registry matches.
+      let warning;
+      try {
+        await tools.loadAll();
+      } catch (error) {
+        warning = `Workspace restored, but plugins failed to reload: ${error.message}`;
+      }
+      res.json({ ok: true, type, mode, ...result, ...(warning ? { warning } : {}) });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
   app.delete('/api/backups/:id', optionalAuth, (req, res) => {
     const result = backups.deleteBackup(Number(req.params.id));
     if (!result.ok) return res.status(404).json({ error: result.error });

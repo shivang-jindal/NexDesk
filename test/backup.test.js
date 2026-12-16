@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createBackupService, exportJSON, exportMarkdown } from '../server/backup-core.js';
+import { createDataPortability } from '../server/data-portability-core.js';
 
 describe('Backup service', () => {
   let db;
@@ -149,5 +150,48 @@ describe('Backup service', () => {
     assert.strictEqual(json.data.notes[0].title, 'Kickoff');
     const markdown = exportMarkdown({ database: db });
     assert.match(markdown, /## Inbox tasks|## Project: Alpha/);
+  });
+
+  it('reads a SQLite snapshot back into an importable payload', () => {
+    const record = service.createBackup({ name: 'Restore source', type: 'sqlite' });
+    db.prepare('UPDATE projects SET name = ? WHERE id = 1').run('Changed after backup');
+
+    const { type, payload } = service.readRestorePayload(record.id);
+    assert.strictEqual(type, 'sqlite');
+    assert.strictEqual(payload.meta.app, 'NexDesk');
+    assert.strictEqual(payload.data.projects[0].name, 'Alpha');
+    assert.ok(!('users' in payload.data), 'auth tables are never restored');
+    assert.ok(!('sessions' in payload.data), 'auth tables are never restored');
+    assert.ok(!('backups' in payload.data), 'backup records are never restored');
+    assert.deepStrictEqual(Buffer.from(payload.data.blobs[0].data.__nexdesk_blob, 'base64'), Buffer.from([1, 2, 3, 255]));
+
+    const portability = createDataPortability({ database: db });
+    const result = portability.importAll(payload);
+    assert.strictEqual(result.tables.projects, 1);
+    assert.strictEqual(db.prepare('SELECT name FROM projects WHERE id = 1').get().name, 'Alpha');
+  });
+
+  it('reads JSON backups for restore and rejects non-restorable files', () => {
+    const json = service.createBackup({ type: 'json' });
+    const { type, payload } = service.readRestorePayload(json.id);
+    assert.strictEqual(type, 'json');
+    assert.ok(payload.data.projects.length >= 1);
+
+    const markdown = service.createBackup({ type: 'markdown' });
+    assert.throws(() => service.readRestorePayload(markdown.id), /cannot be restored/);
+    assert.throws(() => service.readRestorePayload(999999), /Backup not found/);
+  });
+
+  it('rejects restore files outside the backup folder or from another app', () => {
+    const outside = path.join(dir, '..', `nexdesk-restore-outside-${process.pid}.json`);
+    writeFileSync(outside, JSON.stringify({ meta: { app: 'NexDesk' }, data: { projects: [{ id: 1 }] } }));
+    const outsideRow = db.prepare('INSERT INTO backups (name, path, size, tables) VALUES (?,?,?,?)').run('Outside', outside, 1, 'all');
+    assert.throws(() => service.readRestorePayload(Number(outsideRow.lastInsertRowid)), /outside the backup folder/);
+    rmSync(outside, { force: true });
+
+    const foreign = path.join(dir, 'foreign.json');
+    writeFileSync(foreign, JSON.stringify({ meta: { app: 'OtherApp' }, data: { projects: [{ id: 1 }] } }));
+    const foreignRow = db.prepare('INSERT INTO backups (name, path, size, tables) VALUES (?,?,?,?)').run('Foreign', foreign, 1, 'all');
+    assert.throws(() => service.readRestorePayload(Number(foreignRow.lastInsertRowid)), /Unsupported backup/);
   });
 });

@@ -17,7 +17,7 @@ export async function renderBackups(container) {
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h2 class="text-2xl font-bold text-slate-900 dark:text-white">Backups</h2>
-            <p class="text-slate-500 dark:text-slate-400 mt-1">Manage database backups and exports</p>
+            <p class="text-slate-500 dark:text-slate-400 mt-1">Create snapshots and exports, then restore or download them</p>
           </div>
           <div class="flex gap-3">
             <button id="create-backup-btn" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-medium text-sm flex items-center gap-2">
@@ -26,7 +26,7 @@ export async function renderBackups(container) {
             </button>
             <button id="export-all-btn" class="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white rounded-lg font-medium text-sm flex items-center gap-2">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-              Export All Data
+              Create Full Export
             </button>
           </div>
         </div>
@@ -37,9 +37,9 @@ export async function renderBackups(container) {
             <div class="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center mb-3">
               <svg class="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             </div>
-            <h3 class="font-semibold text-slate-900 dark:text-white">SQLite Dump</h3>
-            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Complete database backup as SQL</p>
-            <button class="mt-3 w-full px-3 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg" id="backup-sql">Create SQL Backup</button>
+            <h3 class="font-semibold text-slate-900 dark:text-white">SQLite Snapshot</h3>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Complete database snapshot (.db), restorable</p>
+            <button class="mt-3 w-full px-3 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg" id="backup-sql">Create SQLite Snapshot</button>
           </div>
           <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5">
             <div class="w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center mb-3">
@@ -111,6 +111,7 @@ export async function renderBackups(container) {
 function backupRow(b) {
   const file = (b.path || '').split(/[\\/]/).pop() || 'unknown';
   const type = file.endsWith('.db') ? 'SQLite' : file.endsWith('.json') ? 'JSON' : file.endsWith('.md') ? 'Markdown' : 'Backup';
+  const restorable = file.endsWith('.db') || file.endsWith('.json');
   return `
     <div class="p-4 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-between gap-4">
       <div class="flex items-center gap-4">
@@ -124,6 +125,9 @@ function backupRow(b) {
         </div>
       </div>
       <div class="flex items-center gap-2">
+        ${restorable
+          ? `<button class="restore-backup px-3 py-1.5 text-sm bg-amber-600 hover:bg-amber-700 text-white rounded-lg" data-id="${b.id}">Restore</button>`
+          : `<button class="px-3 py-1.5 text-sm bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500 rounded-lg cursor-not-allowed" disabled title="Markdown exports are human-readable only and cannot be restored">Restore</button>`}
         <button class="download-backup px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${b.id}" data-filename="${escapeHtml(file)}">Download</button>
         <button class="delete-backup px-3 py-1.5 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg" data-id="${b.id}">Delete</button>
       </div>
@@ -256,6 +260,34 @@ function bindEvents() {
       }
     });
   });
+
+  document.querySelectorAll('.restore-backup').forEach(btn => {
+    btn.addEventListener('click', () => {
+      Modal.open(restoreFormHTML(), { title: 'Restore Backup', size: 'md' });
+      setTimeout(() => {
+        const form = document.getElementById('restore-form');
+        form?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const mode = form.mode.value;
+          const id = +btn.dataset.id;
+          const submit = form.querySelector('button[type="submit"]');
+          submit.disabled = true;
+          submit.textContent = 'Restoring...';
+          try {
+            const result = await api.restoreBackup(id, mode);
+            if (result.warning) toast.info(result.warning);
+            else toast.success(`Restored ${result.total} row(s) across ${Object.keys(result.tables || {}).length} table(s)`);
+            Modal.open('');
+            rerender();
+          } catch (err) {
+            toast.error(err.message);
+            submit.disabled = false;
+            submit.textContent = 'Restore';
+          }
+        });
+      }, 0);
+    });
+  });
 }
 
 function backupFormHTML() {
@@ -286,6 +318,26 @@ function backupFormHTML() {
       <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
         <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
         <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">Create Backup</button>
+      </div>
+    </form>
+  `;
+}
+
+function restoreFormHTML() {
+  return `
+    <form id="restore-form" class="space-y-4">
+      <p class="text-sm text-slate-600 dark:text-slate-300">Restore this backup into the current workspace. Account, session and backup records are never restored.</p>
+      <div>
+        <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Restore mode</label>
+        <select name="mode" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          <option value="merge">Merge — keep existing rows, replace matching IDs</option>
+          <option value="replace">Replace — delete workspace rows in the restored tables first</option>
+        </select>
+      </div>
+      <p class="text-xs text-amber-600 dark:text-amber-400">Replace mode can remove workspace data that is not in this backup. Export a fresh backup first if you are unsure.</p>
+      <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+        <button type="button" class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">Cancel</button>
+        <button type="submit" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-amber-600 hover:bg-amber-700">Restore</button>
       </div>
     </form>
   `;

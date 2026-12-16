@@ -140,6 +140,7 @@ export const api = {
   getBackupSchedule: () => request('/backups/schedule'),
   saveBackupSchedule: (s) => request('/backups/schedule', { method: 'POST', body: s }),
   pruneBackups: (retentionDays) => request('/backups/prune', { method: 'POST', body: { retentionDays } }),
+  restoreBackup: (id, mode = 'merge') => request(`/backups/${id}/restore`, { method: 'POST', body: { mode } }),
 
   // Data portability
   exportData: (tables = 'all') => request(`/data/export?tables=${encodeURIComponent(tables)}`),

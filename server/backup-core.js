@@ -2,8 +2,9 @@
 // Kept free of the app-wide DB import so it can be unit-tested against a temp DB.
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, writeFileSync, statSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, statSync, unlinkSync, existsSync, readFileSync } from 'node:fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -13,6 +14,9 @@ export const BACKUP_FREQUENCIES = ['disabled', 'daily', 'weekly', 'monthly'];
 
 // Auth state is not workspace data: never include it in export/restore.
 const SYSTEM_TABLES = new Set(['users', 'sessions']);
+// Backup records are operational metadata pointing at files on this machine;
+// restoring them from a snapshot would resurrect stale paths.
+const RESTORE_EXCLUDED_TABLES = new Set([...SYSTEM_TABLES, 'backups']);
 const FREQUENCY_MS = { daily: 86400000, weekly: 7 * 86400000, monthly: 30 * 86400000 };
 const EXTENSIONS = { sqlite: 'db', json: 'json', markdown: 'md' };
 
@@ -191,6 +195,59 @@ export function createBackupService({ database, dir = DEFAULT_BACKUP_DIR, now = 
     return { ok: true, fileRemoved, path: record.path };
   }
 
+  // Read a backup file back into an importable payload. SQLite snapshots are
+  // read with a separate read-only connection so the live database is never
+  // swapped underneath running requests.
+  function readRestorePayload(id) {
+    const record = getBackup(id);
+    if (!record) throw new Error('Backup not found');
+    if (!record.path || !existsSync(record.path)) throw new Error('Backup file is missing from disk');
+    if (!isInside(dir, record.path)) throw new Error('Backup file is outside the backup folder');
+
+    const extension = path.extname(record.path).toLowerCase();
+    if (extension === '.md') {
+      throw new Error('Markdown backups are human-readable only and cannot be restored. Use a SQLite or JSON backup.');
+    }
+
+    if (extension === '.json') {
+      let payload;
+      try {
+        payload = JSON.parse(readFileSync(record.path, 'utf8'));
+      } catch {
+        throw new Error('Backup file is not valid JSON');
+      }
+      if (!payload || typeof payload.data !== 'object' || payload.data === null) {
+        throw new Error('Invalid JSON backup: expected { data: { table: rows } }');
+      }
+      if (payload.meta?.app && payload.meta.app !== 'NexDesk') {
+        throw new Error(`Unsupported backup from ${payload.meta.app}`);
+      }
+      const data = Object.fromEntries(Object.entries(payload.data).filter(([table]) => !RESTORE_EXCLUDED_TABLES.has(table)));
+      return { type: 'json', payload: { ...payload, data } };
+    }
+
+    if (extension !== '.db') throw new Error(`Unsupported backup file type: ${extension || 'unknown'}`);
+
+    const snapshot = new DatabaseSync(record.path, { readOnly: true });
+    try {
+      const tables = listTables(snapshot).filter(table => !RESTORE_EXCLUDED_TABLES.has(table));
+      const data = {};
+      for (const table of tables) {
+        const rows = snapshot.prepare(`SELECT * FROM "${table}"`).all();
+        data[table] = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, serializeValue(value)])));
+      }
+      return {
+        type: 'sqlite',
+        payload: {
+          meta: { app: 'NexDesk', format: 'nexdesk-export', version: 1, source: 'sqlite-backup', exportedAt: new Date(now()).toISOString(), tables },
+          data,
+        },
+      };
+    } finally {
+      snapshot.close();
+    }
+  }
+
   function pruneBackups(retentionDays = 30) {
     const days = Math.max(1, Math.min(3650, Number(retentionDays) || 30));
     const cutoff = Math.floor(now() / 1000) - days * 86400; // backups.created_at is seconds
@@ -269,5 +326,5 @@ export function createBackupService({ database, dir = DEFAULT_BACKUP_DIR, now = 
     };
   }
 
-  return { listBackups, getBackup, createBackup, deleteBackup, pruneBackups, getSchedule, setSchedule, runScheduledBackupIfDue, startScheduler };
+  return { listBackups, getBackup, createBackup, deleteBackup, readRestorePayload, pruneBackups, getSchedule, setSchedule, runScheduledBackupIfDue, startScheduler };
 }
