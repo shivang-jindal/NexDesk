@@ -80,6 +80,13 @@ describe('Live server smoke test', () => {
     assert.strictEqual(unlock.status, 400);
   });
 
+  it('rejects malformed sustainability dates', async () => {
+    const bad = await call('POST', '/api/sustainability', { body: { date: '"><img src=x onerror=alert(1)>', carbon_footprint: 1 } });
+    assert.strictEqual(bad.status, 400);
+    const good = await call('POST', '/api/sustainability', { body: { date: '2026-01-02', carbon_footprint: 1.5, energy_kwh: 2 } });
+    assert.strictEqual(good.status, 200);
+  });
+
   it('creates, lists, runs and deletes a palette macro over HTTP', async () => {
     const created = await call('POST', '/api/palette/macros', { body: { name: 'Smoke macro', commands: ['theme:light', 'go:notes'] } });
     assert.strictEqual(created.status, 200);

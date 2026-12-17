@@ -449,7 +449,9 @@ export function registerRoutes(app) {
   });
   app.post('/api/sustainability', optionalAuth, (req, res) => {
     const { date, carbon_footprint, energy_kwh, notes } = req.body;
-    if (!date) return res.status(400).json({ error: 'date is required (YYYY-MM-DD)' });
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({ error: 'date is required in YYYY-MM-DD format' });
+    }
     db.prepare('INSERT OR REPLACE INTO sustainability_log (date, carbon_footprint, energy_kwh, notes) VALUES (?,?,?,?)')
       .run(date, carbon_footprint || 0, energy_kwh || 0, notes || '');
     res.json({ ok: true });
