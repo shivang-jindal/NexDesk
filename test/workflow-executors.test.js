@@ -197,6 +197,15 @@ describe('Workflow engine', () => {
     await assert.rejects(() => bareEngine.executeWorkflow(chatWorkflow.id, {}), /AI provider/);
   });
 
+  it('clears the code execution timeout once the code returns', async () => {
+    const executor = engine.nodeExecutors.get('action.code_exec');
+    const armed = () => process.getActiveResourcesInfo().filter(resource => resource === 'Timeout').length;
+    const before = armed();
+    const output = await executor({ config: { code: 'return 7', timeout: 30000 } }, {}, {});
+    assert.deepStrictEqual(output.code_result, 7);
+    assert.strictEqual(armed(), before, 'the timeout timer must be cleared, not left running');
+  });
+
   it('rejects unsafe or invalid executor config', async () => {
     const run = async (type, config, input = {}) => {
       const workflow = await engine.createWorkflow({ name: `${type} invalid`, nodes: [{ id: '1', type, config }], edges: [] });

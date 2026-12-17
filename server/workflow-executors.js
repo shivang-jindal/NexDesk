@@ -181,11 +181,18 @@ export function createNodeExecutors({ database = null, toolRegistry = null, crea
       Boolean,
     };
     const fn = new Function(...Object.keys(scope), `"use strict"; ${resolvedCode}`);
-    const result = await Promise.race([
-      fn(...Object.values(scope)),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`Code execution timed out after ${timeout}ms`)), clamp(timeout, 100, 60000, 5000))),
-    ]);
-    return { ...input, code_result: result };
+    let timeoutTimer;
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutTimer = setTimeout(() => reject(new Error(`Code execution timed out after ${timeout}ms`)), clamp(timeout, 100, 60000, 5000));
+    });
+    timeoutTimer.unref?.();
+    try {
+      const result = await Promise.race([fn(...Object.values(scope)), timeoutPromise]);
+      return { ...input, code_result: result };
+    } finally {
+      // Do not leave the timeout armed (and the process alive) after the code returned.
+      clearTimeout(timeoutTimer);
+    }
   });
 
   // ---- Logic ----
