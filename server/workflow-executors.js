@@ -223,9 +223,12 @@ export function createNodeExecutors({ database = null, toolRegistry = null, crea
     return { ...input, _loop: { items, total: collection.length, truncated: collection.length > items.length } };
   });
 
-  set('logic.delay', async (node) => {
+  set('logic.delay', async (node, input) => {
     const ms = clamp(node.config?.ms, 0, 600000, 1000);
     await new Promise(resolve => setTimeout(resolve, ms));
+    // A delay is a pause in the flow, not a new value: keep the input for the
+    // next node instead of returning undefined.
+    return input;
   });
 
   set('logic.filter', async (node, input, context) => {

@@ -108,6 +108,24 @@ describe('Workflow engine', () => {
     assert.deepStrictEqual(notes.map(note => note.content), ['index 0', 'index 1']);
   });
 
+  it('passes the input through a delay node', async () => {
+    const workflow = await engine.createWorkflow({
+      name: 'Delay',
+      nodes: [
+        { id: '1', type: 'trigger.manual' },
+        { id: '2', type: 'logic.delay', config: { ms: 0 } },
+        { id: '3', type: 'output.response', config: { template: '{{value}}' } },
+      ],
+      edges: [
+        { source: '1', target: '2' },
+        { source: '2', target: '3' },
+      ],
+    });
+
+    const result = await engine.executeWorkflow(workflow.id, { value: 'kept' });
+    assert.strictEqual(result, 'kept');
+  });
+
   it('stops a branch when a filter rejects the input', async () => {
     const workflow = await engine.createWorkflow({
       name: 'Filter',
