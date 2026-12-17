@@ -114,6 +114,9 @@ function renderStatCard(label, value, icon, color) {
 }
 
 function sessionTypeCard(key, type) {
+  const timing = type.workDuration > 0
+    ? `${type.workDuration / 60}min work • ${type.breakDuration / 60}min break`
+    : `${type.breakDuration / 60}min break`;
   return `
     <button class="session-type-btn bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 hover:border-primary-300 dark:hover:border-primary-700 transition text-left" data-type="${key}">
       <div class="flex items-center gap-3 mb-3">
@@ -122,10 +125,10 @@ function sessionTypeCard(key, type) {
         </div>
         <h4 class="font-semibold text-slate-900 dark:text-white">${type.name}</h4>
       </div>
-      <p class="text-sm text-slate-500 dark:text-slate-400 mb-3">${type.workDuration / 60}min work • ${type.breakDuration / 60}min break</p>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-3">${timing}</p>
       <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
         <span>${type.cycles || 1} cycles</span>
-        ${type.longBreakDuration ? `<span>• Long break: ${type.longBreakDuration / 60}min</span>` : ''}
+        ${type.longBreakDuration && type.workDuration > 0 ? `<span>• Long break: ${type.longBreakDuration / 60}min</span>` : ''}
       </div>
     </button>
   `;
@@ -224,6 +227,7 @@ function bindEvents(sessionTypes, currentSession, sounds = []) {
   let tickTimer = null;
   let syncTimer = null;
   let syncing = false;
+  let disposed = false; // the view was left: never re-render over another view
   let audio = null;
   let soundMuted = false;
 
@@ -272,8 +276,13 @@ function bindEvents(sessionTypes, currentSession, sounds = []) {
     updateSoundButton();
   };
 
-  // Leaving the view must not leave ambient audio running in the background.
-  window.addEventListener('hashchange', stopAudio, { once: true });
+  // Leaving the view must not leave ambient audio or the sync pollers running
+  // in the background: both are re-created when the view is opened again.
+  window.addEventListener('hashchange', () => {
+    disposed = true;
+    stopTimers();
+    stopAudio();
+  }, { once: true });
 
   const openForm = (initialType = 'pomodoro') => {
     const type = sessionTypes[initialType] ? initialType : 'pomodoro';
@@ -339,6 +348,7 @@ function bindEvents(sessionTypes, currentSession, sounds = []) {
     syncing = true;
     try {
       const fresh = await api.getFocusSession(active.id);
+      if (disposed) return;
       if (!fresh || fresh.status === 'completed' || fresh.status === 'cancelled') return finish();
       const phaseChanged = fresh.phase !== active.phase || fresh.current_cycle !== active.current_cycle;
       active = fresh;
@@ -485,7 +495,7 @@ function bindEvents(sessionTypes, currentSession, sounds = []) {
     active = null;
     endsAt = null;
     activeContainer.classList.add('hidden');
-    renderFocus(container);
+    if (!disposed) renderFocus(container);
   }
 
   if (currentSession) adopt(currentSession);
