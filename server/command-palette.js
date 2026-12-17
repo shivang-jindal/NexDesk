@@ -234,6 +234,9 @@ class CommandPaletteEngine {
 
   async createCommand(data = {}) {
     const name = requireName(data.name);
+    if (!data.action || typeof data.action !== 'object' || Array.isArray(data.action)) {
+      throw new Error('Action is required and must be an object');
+    }
     const id = 'custom:' + randomBytes(12).toString('hex');
     const cmd = {
       id,
@@ -259,6 +262,7 @@ class CommandPaletteEngine {
   async updateCommand(id, data) {
     const cmd = this.commands.get(id);
     if (!cmd) throw new Error('Command not found');
+    if (!cmd.isCustom) throw new Error('Cannot edit built-in command');
 
     const { updates, values } = buildUpdate(data, new Set(['name', 'description', 'category', 'action', 'shortcut', 'icon', 'enabled']), new Set(['action']));
     if (!updates.length) throw new Error('No fields to update');
@@ -350,9 +354,16 @@ class CommandPaletteEngine {
       case 'logout':
         return { type: 'logout' };
       
-      case 'tool':
-        const tool = await tools.execute(action.tool, action.argsPrompt ? this.promptForArgs(action.argsPrompt) : args, context);
+      case 'tool': {
+        // The frontend prompts for argsPrompt and sends it back as args. A
+        // server-side placeholder would silently discard what the user typed.
+        const toolArgs = args && typeof args === 'object' ? { ...args } : {};
+        if (action.argsPrompt && toolArgs[action.argsPrompt] === undefined) {
+          throw new Error(`Command for tool "${action.tool}" needs a "${action.argsPrompt}" argument`);
+        }
+        const tool = await tools.execute(action.tool, toolArgs, context);
         return { type: 'tool_result', tool: action.tool, result: tool };
+      }
       
       case 'workflow_run':
         return { type: 'workflow_run' };
@@ -414,11 +425,6 @@ class CommandPaletteEngine {
       }
     }
     return true;
-  }
-
-  promptForArgs(prompt) {
-    // This would be handled by the frontend showing a prompt
-    return { _prompt: prompt };
   }
 
   // Macro management

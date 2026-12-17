@@ -104,6 +104,28 @@ describe('Command palette macros and chains', () => {
     await assert.rejects(() => palette.createChain({ name: 'Bad args', steps: [{ commandId: 'go:tasks', args: ['x'] }] }), /args must be an object/);
   });
 
+  it('passes prompted arguments to the tool instead of a placeholder', async () => {
+    const { default: tools } = await import('../server/tools.js');
+    const originalExecute = tools.execute;
+    const calls = [];
+    tools.execute = async (name, args) => { calls.push({ name, args }); return { ok: true }; };
+    try {
+      const command = await palette.createCommand({ name: 'Summarize', action: { type: 'tool', tool: 'ai_summarize', argsPrompt: 'text' } });
+      await assert.rejects(() => palette.executeCommand(command.id, {}), /needs a "text" argument/);
+      const result = await palette.executeCommand(command.id, { text: 'hello world' });
+      assert.deepStrictEqual(calls, [{ name: 'ai_summarize', args: { text: 'hello world' } }]);
+      assert.strictEqual(result.type, 'tool_result');
+    } finally {
+      tools.execute = originalExecute;
+    }
+  });
+
+  it('refuses to create a command without an action or edit built-ins', async () => {
+    await assert.rejects(() => palette.createCommand({ name: 'No action' }), /Action/);
+    await assert.rejects(() => palette.updateCommand('theme:light', { name: 'Renamed' }), /built-in/);
+    await assert.rejects(() => palette.deleteCommand('theme:light'), /built-in/);
+  });
+
   it('lists macros and chains alongside commands in search', async () => {
     const entries = palette.searchCommands('', { limit: 500 });
     assert.ok(entries.some(entry => entry.type === 'macro'));
