@@ -43,6 +43,14 @@ export const AMBIENT_SOUNDS = {
 const UPDATABLE_FIELDS = new Set(['notes', 'ambient_sound', 'sound_volume']);
 const MAX_PHASE_SECONDS = 24 * 60 * 60;
 
+// Volume is 0..1. Zero means muted and must survive: `Number(value) || default`
+// would silently turn it into the catalog default.
+function normalizeVolume(value, fallback = 0.3) {
+  const volume = Number(value);
+  if (!Number.isFinite(volume)) return fallback;
+  return Math.min(1, Math.max(0, volume));
+}
+
 export function createFocusManager({ database, now = () => Date.now(), soundsDir = DEFAULT_SOUNDS_DIR } = {}) {
   if (!database) throw new Error('database is required');
   const manager = new FocusManager({ database, now, soundsDir });
@@ -185,7 +193,7 @@ class FocusManager {
       phase,
       startedAt,
       ambientSound,
-      soundVolume: Number(options.soundVolume) || 0.3,
+      soundVolume: normalizeVolume(options.soundVolume, 0.3),
       distractionsBlocked: 0,
       notes: options.notes || '',
     };
@@ -235,6 +243,16 @@ class FocusManager {
     const fields = [], values = [];
     for (const [key, value] of Object.entries(updates || {})) {
       if (!UPDATABLE_FIELDS.has(key)) throw new Error(`Unsupported focus session field: ${key}. Use the pause/resume/skip/complete/cancel endpoints to change session state.`);
+      if (key === 'ambient_sound' && !this.isSoundAvailable(value)) {
+        throw new Error(`Ambient sound is not available: ${value}`);
+      }
+      if (key === 'sound_volume') {
+        const volume = Number(value);
+        if (!Number.isFinite(volume) || volume < 0 || volume > 1) throw new Error('sound_volume must be a number between 0 and 1');
+        fields.push(`${key} = ?`);
+        values.push(volume);
+        continue;
+      }
       fields.push(`${key} = ?`);
       values.push(value);
     }
@@ -449,7 +467,7 @@ class FocusManager {
   async setSound(sessionId, soundId, volume) {
     if (!this.isSoundAvailable(soundId)) return null;
     if (!(await this.getSession(sessionId))) return null;
-    await this.updateSession(sessionId, { ambient_sound: soundId, sound_volume: Number(volume) || AMBIENT_SOUNDS[soundId].volume || 0.3 });
+    await this.updateSession(sessionId, { ambient_sound: soundId, sound_volume: normalizeVolume(volume, AMBIENT_SOUNDS[soundId].volume ?? 0.3) });
     return AMBIENT_SOUNDS[soundId];
   }
 

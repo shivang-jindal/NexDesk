@@ -158,6 +158,20 @@ describe('Focus engine', () => {
       assert.strictEqual(changed.name, 'White Noise');
       assert.strictEqual((await mgr.getSession(session.id)).sound_volume, 0.25);
 
+      // Zero is a real volume (muted), not a missing value.
+      const silent = await mgr.startSession(1, { ambientSound: 'white_noise', soundVolume: 0 });
+      assert.strictEqual(silent.sound_volume, 0);
+      await mgr.setSound(silent.id, 'white_noise', 0);
+      assert.strictEqual((await mgr.getSession(silent.id)).sound_volume, 0);
+
+      // The generic PATCH endpoint validates sound fields instead of writing junk.
+      await assert.rejects(() => mgr.updateSession(silent.id, { sound_volume: 2 }), /sound_volume/);
+      await assert.rejects(() => mgr.updateSession(silent.id, { sound_volume: 'loud' }), /sound_volume/);
+      await assert.rejects(() => mgr.updateSession(silent.id, { ambient_sound: 'rain' }), /not available/);
+      const patched = await mgr.updateSession(silent.id, { ambient_sound: 'none', sound_volume: 0.4 });
+      assert.strictEqual(patched.ambient_sound, 'none');
+      assert.strictEqual(patched.sound_volume, 0.4);
+
       assert.strictEqual(await mgr.setSound(session.id, 'rain'), null);
       assert.strictEqual(await mgr.setSound('missing-session', 'white_noise'), null);
     } finally {
