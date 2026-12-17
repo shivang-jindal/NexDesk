@@ -5,6 +5,10 @@ import { Toast } from '../components/Toast.js';
 
 const toast = new Toast();
 
+function escapeHtml(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
 export async function renderWorkflows(container) {
   try {
     const [workflows, templates, nodeTypes] = await Promise.all([
@@ -48,27 +52,27 @@ export async function renderWorkflows(container) {
 
 function workflowCard(w) {
   return `
-    <article class="workflow-card bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 hover:border-primary-300 dark:hover:border-primary-700 transition flex flex-col" data-id="${w.id}">
+    <article class="workflow-card bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 hover:border-primary-300 dark:hover:border-primary-700 transition flex flex-col" data-id="${escapeHtml(w.id)}">
       <div class="flex items-start justify-between mb-3">
-        <h3 class="font-semibold text-slate-900 dark:text-white truncate pr-2">${w.name}</h3>
+        <h3 class="font-semibold text-slate-900 dark:text-white truncate pr-2">${escapeHtml(w.name)}</h3>
         <div class="flex gap-1">
-          <button class="edit-workflow p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${w.id}" aria-label="Edit">
+          <button class="edit-workflow p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${escapeHtml(w.id)}" aria-label="Edit">
             <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
           </button>
-          <button class="run-workflow p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-primary-600" data-id="${w.id}" aria-label="Run">
+          <button class="run-workflow p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-primary-600" data-id="${escapeHtml(w.id)}" aria-label="Run">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
           </button>
-          <button class="delete-workflow p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-red-500" data-id="${w.id}" aria-label="Delete">
+          <button class="delete-workflow p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-red-500" data-id="${escapeHtml(w.id)}" aria-label="Delete">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
           </button>
         </div>
       </div>
-      <p class="text-sm text-slate-500 dark:text-slate-400 mb-3 line-clamp-2">${w.description || 'No description'}</p>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mb-3 line-clamp-2">${w.description ? escapeHtml(w.description) : '<span class="text-slate-400 dark:text-slate-500">No description</span>'}</p>
       <div class="flex-1"></div>
       <div class="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-700">
         <span>${(w.nodes?.length || 0)} nodes</span>
         <span>${(w.edges?.length || 0)} connections</span>
-        <span>v${w.version}</span>
+        <span>v${escapeHtml(w.version)}</span>
         <span>Updated ${formatDate(w.updated_at)}</span>
       </div>
     </article>
@@ -192,7 +196,7 @@ function bindEvents(workflows, templates, nodeTypes = []) {
         const { result } = await api.executeWorkflow(id, parsed);
         toast.success('Workflow completed');
         // Show result
-        Modal.open(`<pre class="p-4 bg-slate-100 dark:bg-slate-700 rounded text-sm font-mono max-h-96 overflow-auto">${JSON.stringify(result, null, 2)}</pre>`, { title: 'Workflow Result', size: 'lg' });
+        Modal.open(`<pre class="p-4 bg-slate-100 dark:bg-slate-700 rounded text-sm font-mono max-h-96 overflow-auto whitespace-pre-wrap">${escapeHtml(JSON.stringify(result, null, 2))}</pre>`, { title: 'Workflow Result', size: 'lg' });
       } catch (err) {
         toast.error(err.message);
       } finally {
@@ -225,11 +229,11 @@ function workflowFormHTML(workflow) {
     <form id="workflow-form" class="space-y-4">
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name *</label>
-        <input type="text" name="name" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${workflow?.name || ''}" placeholder="Workflow name">
+        <input type="text" name="name" required class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escapeHtml(workflow?.name || '')}" placeholder="Workflow name">
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description</label>
-        <textarea name="description" rows="3" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="What does this workflow do?">${workflow?.description || ''}</textarea>
+        <textarea name="description" rows="3" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" placeholder="What does this workflow do?">${escapeHtml(workflow?.description || '')}</textarea>
       </div>
       <p class="text-xs text-slate-500 dark:text-slate-400">This form edits the name and description only. Node graphs are created from templates; there is no drag-and-drop node editor.</p>
       <div class="flex justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-700">
@@ -247,9 +251,9 @@ function templatesModalHTML(templates, nodeTypes = []) {
       <p class="text-slate-600 dark:text-slate-400">Choose a template to start with:</p>
       <div class="grid gap-4 sm:grid-cols-2">
         ${templates.map(t => `
-          <button class="template-card p-4 border border-slate-200 dark:border-slate-600 rounded-xl hover:border-primary-300 dark:hover:border-primary-700 text-left" data-template="${t.id}">
-            <h4 class="font-semibold text-slate-900 dark:text-white">${t.name}</h4>
-            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${t.description}</p>
+          <button class="template-card p-4 border border-slate-200 dark:border-slate-600 rounded-xl hover:border-primary-300 dark:hover:border-primary-700 text-left" data-template="${escapeHtml(t.id)}">
+            <h4 class="font-semibold text-slate-900 dark:text-white">${escapeHtml(t.name)}</h4>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">${escapeHtml(t.description)}</p>
             <p class="text-xs text-slate-400 mt-2">${t.nodes.length} nodes • ${t.edges.length} connections</p>
           </button>
         `).join('')}

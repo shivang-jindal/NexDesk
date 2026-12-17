@@ -137,9 +137,14 @@ export class Modal {
   static prompt(message, defaultValue = '', options = {}) {
     return new Promise((resolve) => {
       const { title = 'Input', confirmText = 'OK', cancelText = 'Cancel', type = 'text' } = options;
+      const escape = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const isTextarea = type === 'textarea';
+      const field = isTextarea
+        ? `<textarea rows="6" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-mono text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" id="modal-prompt-input">${escape(defaultValue)}</textarea>`
+        : `<input type="${escape(type)}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${escape(defaultValue)}" id="modal-prompt-input">`;
       const content = `
         <p class="text-sm text-slate-600 dark:text-slate-300 mb-4">${message}</p>
-        <input type="${type}" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${defaultValue}" id="modal-prompt-input">
+        ${field}
         <div class="flex justify-end gap-3 mt-5">
           <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600">${cancelText}</button>
           <button class="modal-confirm px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">${confirmText}</button>
@@ -149,7 +154,8 @@ export class Modal {
       setTimeout(() => {
         const input = element.querySelector('#modal-prompt-input');
         input?.focus();
-        input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { close(); resolve(input.value); } });
+        // Enter submits a single-line prompt; in a textarea it inserts a newline.
+        if (!isTextarea) input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { close(); resolve(input.value); } });
         element.querySelector('.modal-confirm')?.addEventListener('click', () => { close(); resolve(input?.value ?? ''); });
         element.querySelector('.modal-cancel')?.addEventListener('click', () => { close(); resolve(null); });
       }, 0);
