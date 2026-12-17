@@ -263,6 +263,29 @@ function bindEvents() {
         }
       });
     });
+
+    commandsGrid.querySelectorAll('.edit-cmd').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cmd = allEntries.find(entry => entry.id === btn.dataset.id);
+        if (cmd) openCommandForm(cmd);
+      });
+    });
+
+    commandsGrid.querySelectorAll('.delete-cmd').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const cmd = allEntries.find(entry => entry.id === btn.dataset.id);
+        if (!cmd) return;
+        const confirmed = await Modal.confirm(`Delete command "${escapeHtml(cmd.name)}"? This cannot be undone.`, { title: 'Delete Command', variant: 'danger' });
+        if (!confirmed) return;
+        try {
+          await api.deletePaletteCommand(cmd.id);
+          toast.success('Command deleted');
+          loadAll();
+        } catch (err) {
+          toast.error(err.message);
+        }
+      });
+    });
   }
 
   function automationCard(item, kind) {
@@ -369,8 +392,18 @@ function bindEvents() {
         </div>
         <p class="text-sm text-slate-500 dark:text-slate-400 mb-3 line-clamp-2 flex-1">${escapeHtml(cmd.description || 'No description')}</p>
         <div class="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-slate-700">
-          ${cmd.shortcut ? `<kbd class="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded text-xs font-mono text-slate-500">${escapeHtml(cmd.shortcut)}</kbd>` : ''}
-          <button class="execute-cmd px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${escapeHtml(cmd.id)}">Execute</button>
+          ${cmd.shortcut ? `<kbd class="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded text-xs font-mono text-slate-500">${escapeHtml(cmd.shortcut)}</kbd>` : '<span></span>'}
+          <div class="flex items-center gap-2">
+            ${cmd.isCustom ? `
+              <button class="edit-cmd p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700" data-id="${escapeHtml(cmd.id)}" aria-label="Edit command" title="Edit">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+              </button>
+              <button class="delete-cmd p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20" data-id="${escapeHtml(cmd.id)}" aria-label="Delete command" title="Delete">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            ` : ''}
+            <button class="execute-cmd px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg" data-id="${escapeHtml(cmd.id)}">Execute</button>
+          </div>
         </div>
       </div>
     `;
