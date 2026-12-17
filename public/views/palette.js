@@ -550,12 +550,19 @@ function bindEvents() {
     const list = document.getElementById('chain-steps');
     if (!list) return;
     const options = allEntries.filter(entry => entry.id !== editingChainId);
+    const optionFor = (step) => {
+      const known = options.some(entry => entry.id === step.commandId);
+      // A step can point at a command that the current search filter hides.
+      // Keep it selectable so saving the chain never silently swaps it out.
+      const current = known ? '' : `<option value="${escapeHtml(step.commandId)}" selected>${escapeHtml(entryName(step.commandId))} (unavailable)</option>`;
+      return current + options.map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === step.commandId ? 'selected' : ''}>${escapeHtml(entry.name)} (${entry.type})</option>`).join('');
+    };
     list.innerHTML = chainSteps.length ? chainSteps.map((step, index) => `
       <li class="border border-slate-200 dark:border-slate-700 rounded-lg p-3 space-y-2">
         <div class="flex items-center gap-2">
           <span class="text-xs text-slate-400 w-5 shrink-0">${index + 1}</span>
           <select class="chain-step-command flex-1 px-2 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white outline-none">
-            ${options.map(entry => `<option value="${escapeHtml(entry.id)}" ${entry.id === step.commandId ? 'selected' : ''}>${escapeHtml(entry.name)} (${entry.type})</option>`).join('')}
+            ${optionFor(step)}
           </select>
           <button type="button" class="chain-move-up px-1.5 py-0.5 text-xs border border-slate-300 dark:border-slate-600 rounded disabled:opacity-30" data-index="${index}" ${index === 0 ? 'disabled' : ''}>↑</button>
           <button type="button" class="chain-move-down px-1.5 py-0.5 text-xs border border-slate-300 dark:border-slate-600 rounded disabled:opacity-30" data-index="${index}" ${index === chainSteps.length - 1 ? 'disabled' : ''}>↓</button>
