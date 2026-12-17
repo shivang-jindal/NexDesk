@@ -199,6 +199,27 @@ describe('Marketplace', () => {
     assert.notStrictEqual(first.checksum, changed.checksum);
   });
 
+  it('refuses plugin names that escape the plugins directory', async () => {
+    // A package planted next to plugins/ would be reachable through '../..'.
+    const outsideSource = path.join(pluginsDir, 'outside-pkg');
+    mkdirSync(outsideSource, { recursive: true });
+    writeFileSync(path.join(outsideSource, 'manifest.json'), JSON.stringify({ name: 'outside-pkg', entryPoint: 'index.js' }));
+    writeFileSync(path.join(outsideSource, 'index.js'), 'export default { tools: [] };');
+
+    await assert.rejects(() => marketplace.install('../../outside-pkg'), /Invalid plugin name/);
+    assert.ok(!existsSync(path.join(root, 'outside-pkg')), 'nothing is copied outside plugins/');
+
+    // A row smuggled in through a data import must not let uninstall delete
+    // files outside the plugins directory either.
+    const outsideTarget = path.join(root, 'outside-installed');
+    mkdirSync(outsideTarget, { recursive: true });
+    writeFileSync(path.join(outsideTarget, 'keep.txt'), 'keep me');
+    db.prepare('INSERT INTO plugins (name, version, entry_point, enabled, source) VALUES (?,?,?,?,?)')
+      .run('../outside-installed', '1.0.0', 'index.js', 1, 'marketplace');
+    await assert.rejects(() => marketplace.uninstall('../outside-installed'), /Invalid plugin name/);
+    assert.ok(existsSync(path.join(outsideTarget, 'keep.txt')), 'files outside plugins/ must not be deleted');
+  });
+
   it('writes and reads the local registry index with checksums', () => {
     const index = marketplace.writeRegistryIndex();
     assert.ok(Array.isArray(index.packages));

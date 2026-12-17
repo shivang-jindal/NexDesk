@@ -11,6 +11,17 @@ function readJSON(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
 }
 
+// A plugin name doubles as a folder name under plugins/. Reject anything that
+// could escape that folder (separators, '..', drive letters) before it is used
+// in a path for install, uninstall or loading.
+const PLUGIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export function assertPluginName(name) {
+  if (typeof name !== 'string' || !PLUGIN_NAME.test(name) || name === '.' || name === '..') {
+    throw new Error(`Invalid plugin name: ${JSON.stringify(name)}. Use letters, digits, dots, dashes or underscores.`);
+  }
+  return name;
+}
+
 // Deterministic checksum over every file in a package: sorted relative paths
 // plus their bytes, so a renamed, added or edited file changes the digest.
 export function checksumDirectory(dir) {
@@ -51,6 +62,7 @@ export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugi
   }
 
   function readPackage(name) {
+    assertPluginName(name);
     const dir = path.join(packageRoot, name);
     const manifestPath = path.join(dir, 'manifest.json');
     if (!existsSync(manifestPath)) return null;
@@ -153,6 +165,7 @@ export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugi
 
   async function install(name) {
     if (!name) throw new Error('Plugin name is required');
+    assertPluginName(name);
     if (getPluginRow(name)) throw new Error(`Plugin "${name}" is already installed`);
     const pkg = readPackage(name);
     if (!pkg) {
@@ -189,6 +202,7 @@ export function createMarketplace({ database, pluginsDir, packagesDir, loadPlugi
   }
 
   async function uninstall(name) {
+    assertPluginName(name);
     const row = getPluginRow(name);
     if (!row) throw new Error(`Plugin "${name}" is not installed`);
     if ((row.source || 'builtin') !== 'marketplace') {
