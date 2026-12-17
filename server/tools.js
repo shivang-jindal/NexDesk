@@ -34,7 +34,12 @@ class ToolRegistry {
   }
 
   unregisterHook(hookName, callback) {
-    this.hooks.get(hookName)?.delete(callback);
+    const hooks = this.hooks.get(hookName);
+    if (!hooks) return;
+    // Hooks are stored as { callback, priority } entries, not raw callbacks.
+    for (const entry of [...hooks]) {
+      if (entry.callback === callback) hooks.delete(entry);
+    }
   }
 
   async runHook(hookName, context) {
@@ -260,8 +265,10 @@ class ToolRegistry {
     // Plugin config is available to every handler through the context.
     context = { ...context, pluginConfig: this.plugins.get(tool.plugin)?.config || {} };
 
-    // Pre-execution hooks
-    context = await this.runHook('tool:before', { toolName: name, args, context });
+    // Hooks see a wrapper ({ toolName, args, context }) and may replace the
+    // context; the handler itself must get the context, not the wrapper.
+    const beforeHook = await this.runHook('tool:before', { toolName: name, args, context });
+    context = beforeHook?.context ?? context;
     
     // Validate args against schema (basic)
     const validated = this.validateArgs(args, tool.schema);
@@ -286,8 +293,8 @@ class ToolRegistry {
     let result = await fn(validated, context);
     
     // Post-execution hooks
-    context = await this.runHook('tool:after', { toolName: name, args: validated, result, context });
-    
+    await this.runHook('tool:after', { toolName: name, args: validated, result, context });
+
     return result;
   }
 
