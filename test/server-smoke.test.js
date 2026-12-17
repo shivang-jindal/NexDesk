@@ -139,4 +139,31 @@ describe('Live server smoke test', () => {
     assert.strictEqual(nodeTypes.status, 200);
     assert.ok(nodeTypes.data.some(node => node.supported));
   });
+
+  it('serves specific memory and dashboard routes instead of falling into :id handlers', async () => {
+    const types = await call('GET', '/api/memory/types');
+    assert.strictEqual(types.status, 200);
+    assert.ok(types.data.episodic, 'memory types should be returned');
+
+    const importance = await call('GET', '/api/memory/importance');
+    assert.strictEqual(importance.status, 200);
+    assert.ok(importance.data.high, 'importance levels should be returned');
+
+    const stats = await call('GET', '/api/dashboards/stats');
+    assert.strictEqual(stats.status, 200);
+    assert.strictEqual(typeof stats.data.dashboards, 'number');
+    assert.strictEqual(typeof stats.data.widgets, 'number');
+  });
+
+  it('clears working memory at DELETE /api/memory/working', async () => {
+    await call('POST', '/api/memory/working', { body: { key: 'smoke-key', value: { hello: 'world' } } });
+    const stored = await call('GET', '/api/memory/working/smoke-key');
+    assert.strictEqual(stored.status, 200);
+    assert.deepStrictEqual(stored.data.value, { hello: 'world' });
+
+    const cleared = await call('DELETE', '/api/memory/working');
+    assert.strictEqual(cleared.status, 200);
+    const after = await call('GET', '/api/memory/working/smoke-key');
+    assert.strictEqual(after.status, 404);
+  });
 });

@@ -1254,6 +1254,49 @@ export function registerRoutes(app) {
     }
   });
 
+  // Working memory
+  app.post('/api/memory/working', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const { key, value, ttl } = req.body;
+      if (!key) return res.status(400).json({ error: 'key required' });
+      const result = await memorySystem.setWorkingMemory(userId, key, value, ttl);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/memory/working/:key', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const value = await memorySystem.getWorkingMemory(userId, req.params.key);
+      if (value === null) return res.status(404).json({ error: 'Not found' });
+      res.json({ key: req.params.key, value });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/memory/working', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      await memorySystem.clearWorkingMemory(userId);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Memory types
+  app.get('/api/memory/types', optionalAuth, async (_, res) => {
+    res.json(MEMORY_TYPES);
+  });
+
+  app.get('/api/memory/importance', optionalAuth, async (_, res) => {
+    res.json(IMPORTANCE);
+  });
+
   app.get('/api/memory', optionalAuth, async (req, res) => {
     try {
       const userId = req.user?.id || 1;
@@ -1336,49 +1379,6 @@ export function registerRoutes(app) {
     }
   });
 
-  // Working memory
-  app.post('/api/memory/working', optionalAuth, async (req, res) => {
-    try {
-      const userId = req.user?.id || 1;
-      const { key, value, ttl } = req.body;
-      if (!key) return res.status(400).json({ error: 'key required' });
-      const result = await memorySystem.setWorkingMemory(userId, key, value, ttl);
-      res.json(result);
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  app.get('/api/memory/working/:key', optionalAuth, async (req, res) => {
-    try {
-      const userId = req.user?.id || 1;
-      const value = await memorySystem.getWorkingMemory(userId, req.params.key);
-      if (value === null) return res.status(404).json({ error: 'Not found' });
-      res.json({ key: req.params.key, value });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  app.delete('/api/memory/working', optionalAuth, async (req, res) => {
-    try {
-      const userId = req.user?.id || 1;
-      await memorySystem.clearWorkingMemory(userId);
-      res.json({ ok: true });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // Memory types
-  app.get('/api/memory/types', optionalAuth, async (_, res) => {
-    res.json(MEMORY_TYPES);
-  });
-
-  app.get('/api/memory/importance', optionalAuth, async (_, res) => {
-    res.json(IMPORTANCE);
-  });
-
   // ---- Dashboards ----
   app.get('/api/dashboards', optionalAuth, async (req, res) => {
     try {
@@ -1409,6 +1409,17 @@ export function registerRoutes(app) {
   app.get('/api/dashboards/widget-categories', optionalAuth, async (_, res) => {
     try {
       res.json(dashboardManager.getWidgetCategories());
+    } catch (e) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Registered before /api/dashboards/:id so "stats" is not read as an id.
+  app.get('/api/dashboards/stats', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user?.id || 1;
+      const stats = await dashboardManager.getStats(userId);
+      res.json(stats);
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
@@ -1505,16 +1516,6 @@ export function registerRoutes(app) {
     try {
       await dashboardManager.removeWidget(req.params.widgetId);
       res.json({ ok: true });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  app.get('/api/dashboards/stats', optionalAuth, async (req, res) => {
-    try {
-      const userId = req.user?.id || 1;
-      const stats = await dashboardManager.getStats(userId);
-      res.json(stats);
     } catch (e) {
       res.status(500).json({ error: e.message });
     }
