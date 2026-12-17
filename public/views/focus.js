@@ -331,6 +331,10 @@ function bindEvents(sessionTypes, currentSession, sounds = []) {
   // remainingMs and reconciled every 5 seconds, so reloads and multiple tabs
   // show the same time remaining.
   function adopt(session) {
+    if (!session || session.status === 'completed' || session.status === 'cancelled') {
+      finish();
+      return;
+    }
     active = session;
     endsAt = Date.now() + Math.max(0, session.remainingMs ?? 0);
     activeContainer.classList.remove('hidden');
