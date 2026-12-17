@@ -201,7 +201,7 @@ function bindEvents(logs) {
   list?.querySelectorAll('.delete-log').forEach(btn => {
     btn.addEventListener('click', async () => {
       const date = btn.dataset.date;
-      const confirmed = await Modal.confirm(`Delete the sustainability entry for ${date}?`, { title: 'Delete Entry', variant: 'danger' });
+      const confirmed = await Modal.confirm(`Delete the sustainability entry for ${date.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[ch]))}?`, { title: 'Delete Entry', variant: 'danger' });
       if (!confirmed) return;
       try {
         await api.deleteSustainability(date);

@@ -253,7 +253,7 @@ function bindEvents() {
         if (!cmd) return;
 
         if (cmd.action?.argsPrompt) {
-          const value = await Modal.prompt(cmd.action.argsPrompt, '', { title: `Execute: ${cmd.name}` });
+          const value = await Modal.prompt(escapeHtml(cmd.action.argsPrompt), '', { title: `Execute: ${cmd.name}` });
           if (value === null) return;
           executeCommand(cmd.id, { [cmd.action.argsPrompt]: value });
         } else if (cmd.action?.type === 'navigate') {
