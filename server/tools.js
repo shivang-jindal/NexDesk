@@ -109,9 +109,13 @@ class ToolRegistry {
       const pluginManifests = new Map();
       for (const dir of dirs) {
         const manifestPath = path.join(PLUGINS_DIR, dir, 'manifest.json');
-        if (existsSync(manifestPath)) {
+        if (!existsSync(manifestPath)) continue;
+        try {
           const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
           pluginManifests.set(dir, { manifest, dir });
+        } catch (error) {
+          // One broken package must not take the whole registry down.
+          console.warn(`[tools] Skipping plugin ${dir}: invalid manifest.json (${error.message})`);
         }
       }
       
@@ -159,7 +163,13 @@ class ToolRegistry {
     const pluginPath = path.join(PLUGINS_DIR, name);
     const manifestPath = path.join(pluginPath, 'manifest.json');
     if (!existsSync(manifestPath)) return;
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    let manifest;
+    try {
+      manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    } catch (error) {
+      console.warn(`[tools] Skipping plugin ${name}: invalid manifest.json (${error.message})`);
+      return;
+    }
     
     // Check dependencies
     if (manifest.dependencies) {

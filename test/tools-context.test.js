@@ -2,7 +2,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const tempRoot = mkdtempSync(path.join(tmpdir(), 'nexdesk-tools-'));
@@ -38,6 +38,21 @@ describe('Tool registry execution context', () => {
     assert.strictEqual(result.userId, 7);
     assert.deepStrictEqual(result.pluginConfig, { region: 'eu' });
     assert.ok(!('toolName' in seen), 'the hook wrapper must not be the handler context');
+  });
+
+  it('skips a plugin with a broken manifest instead of failing the whole registry', async () => {
+    const pluginsDir = process.env.NEXDESK_PLUGINS_DIR;
+    const brokenDir = path.join(pluginsDir, 'broken-plugin');
+    mkdirSync(brokenDir, { recursive: true });
+    writeFileSync(path.join(brokenDir, 'manifest.json'), '{ this is not json');
+
+    const goodDir = path.join(pluginsDir, 'good-plugin');
+    mkdirSync(goodDir, { recursive: true });
+    writeFileSync(path.join(goodDir, 'manifest.json'), JSON.stringify({ name: 'good-plugin', entryPoint: 'index.js' }));
+    writeFileSync(path.join(goodDir, 'index.js'), 'export default { tools: [] };');
+
+    await tools.loadAll();
+    assert.ok(db.prepare('SELECT 1 FROM plugins WHERE name = ?').get('good-plugin'), 'healthy plugins still load');
   });
 
   it('unregisters hooks by callback', async () => {
