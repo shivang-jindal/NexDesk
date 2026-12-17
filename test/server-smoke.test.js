@@ -69,6 +69,17 @@ describe('Live server smoke test', () => {
     assert.ok(session);
   });
 
+  it('rejects malformed auth input with 400 instead of crashing', async () => {
+    const register = await call('POST', '/api/auth/register', { body: { name: 'Number Password', password: 12345678 } });
+    assert.strictEqual(register.status, 400);
+
+    const login = await call('POST', '/api/auth/login', { body: { name: 'Smoke User' } });
+    assert.strictEqual(login.status, 400);
+
+    const unlock = await call('POST', '/api/vault/unlock', { body: {} });
+    assert.strictEqual(unlock.status, 400);
+  });
+
   it('creates, lists, runs and deletes a palette macro over HTTP', async () => {
     const created = await call('POST', '/api/palette/macros', { body: { name: 'Smoke macro', commands: ['theme:light', 'go:notes'] } });
     assert.strictEqual(created.status, 200);

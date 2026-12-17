@@ -81,8 +81,10 @@ export function registerRoutes(app) {
 
   // ---- Authentication ----
   app.post('/api/auth/register', (req, res) => {
-    const { name, password } = req.body;
-    if (!name || !password) return res.status(400).json({ error: 'Name and password required' });
+    const { name, password } = req.body || {};
+    if (typeof name !== 'string' || !name.trim() || typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Name and password required' });
+    }
     if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
     
     const existing = db.prepare('SELECT 1 FROM users WHERE name = ?').get(name);
@@ -101,8 +103,10 @@ export function registerRoutes(app) {
   });
 
   app.post('/api/auth/login', (req, res) => {
-    const { name, password } = req.body;
-    if (!name || !password) return res.status(400).json({ error: 'Name and password required' });
+    const { name, password } = req.body || {};
+    if (typeof name !== 'string' || !name || typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Name and password required' });
+    }
     
     const user = db.prepare('SELECT * FROM users WHERE name = ?').get(name);
     if (!user || !user.master_password_hash || !verifyPassword(password, user.master_password_hash)) {
@@ -138,7 +142,10 @@ export function registerRoutes(app) {
   // Vault unlock/lock. Unlock state belongs to the login session, so two
   // browsers signed in as the same user do not unlock each other.
   app.post('/api/vault/unlock', requireAuth, (req, res) => {
-    const { password } = req.body;
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Master password is required' });
+    }
     const user = db.prepare('SELECT master_password_hash FROM users WHERE id = ?').get(req.user.id);
     if (!user?.master_password_hash || !verifyPassword(password, user.master_password_hash)) {
       return res.status(401).json({ error: 'Incorrect master password' });
