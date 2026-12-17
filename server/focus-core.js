@@ -343,6 +343,10 @@ class FocusManager {
   async phaseEnded(sessionId) {
     const session = await this.getSession(sessionId);
     if (!session || session.status !== 'active') return;
+    // A timer armed for an earlier phase can fire right after a skip, pause or
+    // another client advanced the session. Only advance when this phase is
+    // actually over; a fresh phase still has time left on the clock.
+    if (this.remainingMs(session) > 250) return;
     await this.advancePhase(session, { skipped: false });
   }
 

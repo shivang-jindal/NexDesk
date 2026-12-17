@@ -106,6 +106,18 @@ describe('Focus engine', () => {
     assert.strictEqual(updated.notes, 'updated notes');
   });
 
+  it('ignores a stale phase timer after the phase was skipped', async () => {
+    const session = await manager.startSession(1, { type: 'pomodoro', workDuration: 60, breakDuration: 30, cycles: 2, longBreakDuration: 90 });
+    await manager.skipPhase(session.id); // work -> break
+    assert.strictEqual((await manager.getSession(session.id)).phase, 'break');
+
+    // The timer that was armed for the work phase can still fire right after
+    // the skip. It must not advance the fresh break phase a second time.
+    await manager.phaseEnded(session.id);
+    assert.strictEqual((await manager.getSession(session.id)).phase, 'break');
+    assert.strictEqual((await manager.getSession(session.id)).status, 'active');
+  });
+
   it('records completed and cancelled sessions in analytics', async () => {
     const session = await manager.startSession(1, { type: 'custom', workDuration: 120, breakDuration: 60, cycles: 1 });
     now += 30000;
