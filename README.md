@@ -97,11 +97,13 @@ NexDesk/
 │   ├── data-portability.test.js # Export/import/encryption/reset tests
 │   ├── focus.test.js        # Focus timing, pause/skip sync, analytics tests
 │   ├── marketplace.test.js  # Plugin install/uninstall/config tests
+│   ├── command-palette.test.js # Palette macros and chains
+│   ├── workflow-executors.test.js # Workflow engine and executor tests
 │   ├── vault.test.js        # Vault unlock state and encryption tests
 │   ├── vault-routes.test.js # HTTP-level vault auth on a temp DB
-│   ├── workflow-executors.test.js # Workflow engine and executor tests
-│   ├── chart-utils.test.js   # Sustainability chart math tests
-│   └── run.mjs              # Legacy standalone inline runner
+│   ├── server-smoke.test.js # Live Express server smoke test
+│   ├── tools-context.test.js # Tool registry context and hooks
+│   └── chart-utils.test.js   # Sustainability chart math tests
 ├── data/                # SQLite database (created at runtime)
 └── package.json
 ```
@@ -166,10 +168,9 @@ Environment variables (optional):
 
 ```bash
 npm test            # node --test test/*.test.js
-node test/run.mjs   # legacy standalone inline runner
 ```
 
-The npm script previously pointed at `test/` as a module path, which fails on Node 24; it now passes a glob to the built-in test runner. Test databases are created per process under `data/` and removed afterwards.
+Tests run on the Node.js built-in runner. Each test process gets its own database in the OS temp directory, which is removed afterwards, so `data/` is never touched.
 
 ## 📦 Tech Stack
 
