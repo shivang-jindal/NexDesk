@@ -182,6 +182,18 @@ describe('Backup service', () => {
     assert.throws(() => service.readRestorePayload(999999), /Backup not found/);
   });
 
+  it('only hands out backup files that live inside the backup folder', () => {
+    const record = service.createBackup({ type: 'json' });
+    assert.strictEqual(service.getBackupFile(record.id).path, record.path);
+    assert.throws(() => service.getBackupFile(999999), /Backup not found/);
+
+    const outside = path.join(dir, '..', `nexdesk-download-outside-${process.pid}.txt`);
+    writeFileSync(outside, 'secret');
+    const row = db.prepare('INSERT INTO backups (name, path, size, tables) VALUES (?,?,?,?)').run('Outside', outside, 6, 'all');
+    assert.throws(() => service.getBackupFile(Number(row.lastInsertRowid)), /outside the backup folder/);
+    rmSync(outside, { force: true });
+  });
+
   it('rejects restore files outside the backup folder or from another app', () => {
     const outside = path.join(dir, '..', `nexdesk-restore-outside-${process.pid}.json`);
     writeFileSync(outside, JSON.stringify({ meta: { app: 'NexDesk' }, data: { projects: [{ id: 1 }] } }));

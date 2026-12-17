@@ -158,6 +158,16 @@ export function createBackupService({ database, dir = DEFAULT_BACKUP_DIR, now = 
     return database.prepare('SELECT * FROM backups WHERE id = ?').get(id) || null;
   }
 
+  // Resolve a backup record to a file that is safe to serve or open: it must
+  // exist and live inside the configured backup folder.
+  function getBackupFile(id) {
+    const record = getBackup(id);
+    if (!record) throw new Error('Backup not found');
+    if (!record.path || !existsSync(record.path)) throw new Error('Backup file is missing from disk');
+    if (!isInside(dir, record.path)) throw new Error('Backup file is outside the backup folder');
+    return record;
+  }
+
   function createBackup({ name, type = 'sqlite', tables = 'all' } = {}) {
     if (!BACKUP_TYPES.includes(type)) throw new Error(`Unsupported backup type: ${type}. Use one of ${BACKUP_TYPES.join(', ')}`);
     mkdirSync(dir, { recursive: true });
@@ -199,10 +209,7 @@ export function createBackupService({ database, dir = DEFAULT_BACKUP_DIR, now = 
   // read with a separate read-only connection so the live database is never
   // swapped underneath running requests.
   function readRestorePayload(id) {
-    const record = getBackup(id);
-    if (!record) throw new Error('Backup not found');
-    if (!record.path || !existsSync(record.path)) throw new Error('Backup file is missing from disk');
-    if (!isInside(dir, record.path)) throw new Error('Backup file is outside the backup folder');
+    const record = getBackupFile(id);
 
     const extension = path.extname(record.path).toLowerCase();
     if (extension === '.md') {
@@ -326,5 +333,5 @@ export function createBackupService({ database, dir = DEFAULT_BACKUP_DIR, now = 
     };
   }
 
-  return { listBackups, getBackup, createBackup, deleteBackup, readRestorePayload, pruneBackups, getSchedule, setSchedule, runScheduledBackupIfDue, startScheduler };
+  return { listBackups, getBackup, getBackupFile, createBackup, deleteBackup, readRestorePayload, pruneBackups, getSchedule, setSchedule, runScheduledBackupIfDue, startScheduler };
 }

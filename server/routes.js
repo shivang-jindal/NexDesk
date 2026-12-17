@@ -23,7 +23,6 @@ import {
   encryptSecret,
   presentVaultEntry,
 } from './vault-core.js';
-import { existsSync } from 'node:fs';
 
 // Session duration: 30 days
 const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000;
@@ -493,10 +492,13 @@ export function registerRoutes(app) {
     }
   });
   app.get('/api/backups/:id/download', optionalAuth, (req, res) => {
-    const record = backups.getBackup(Number(req.params.id));
-    if (!record) return res.status(404).json({ error: 'Backup not found' });
-    if (!existsSync(record.path)) return res.status(404).json({ error: 'Backup file is missing from disk' });
-    res.download(record.path, record.path.split(/[\\/]/).pop());
+    try {
+      const record = backups.getBackupFile(Number(req.params.id));
+      res.download(record.path, record.path.split(/[\\/]/).pop());
+    } catch (e) {
+      const status = /outside the backup folder/.test(e.message) ? 403 : 404;
+      res.status(status).json({ error: e.message });
+    }
   });
   // Restore workspace rows from a SQLite snapshot or JSON export. Account and
   // session state is never restored, so a restore cannot lock the user out.
