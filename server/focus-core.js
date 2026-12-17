@@ -380,13 +380,7 @@ class FocusManager {
     const now = this.now();
 
     if (session.phase === 'long_break') {
-      this.clearPhaseTimer(session.id);
-      this.database.prepare(`
-        UPDATE focus_sessions
-        SET status = 'completed', completed_at = ?, total_work_time = ?, total_break_time = ?, phase_elapsed = ?, phase_started_at = NULL
-        WHERE id = ?
-      `).run(now, work, brk, elapsed, session.id);
-      await this.updateAnalytics(session.user_id, { workTime: work, breakTime: brk, completed: true });
+      await this.finishSession(session, { elapsed, work, brk });
       return;
     }
 
@@ -401,6 +395,14 @@ class FocusManager {
       nextPhase = 'work';
     }
 
+    // Break-only session types (and custom sessions with no work phase) are
+    // done after their break. Chaining into a zero-length work phase would
+    // otherwise run an extra long break and double the session length.
+    if (nextPhase === 'work' && !(Number(session.work_duration) > 0)) {
+      await this.finishSession(session, { elapsed, work, brk });
+      return;
+    }
+
     this.database.prepare(`
       UPDATE focus_sessions
       SET phase = ?, current_cycle = ?, paused_at = NULL, phase_started_at = ?, phase_elapsed = 0,
@@ -410,6 +412,17 @@ class FocusManager {
 
     const next = await this.getSession(session.id);
     if (next) this.schedulePhaseEnd(session.id, next.phaseDurationMs);
+  }
+
+  // Terminal transition shared by long-break completion and break-only types.
+  async finishSession(session, { elapsed, work, brk }) {
+    this.clearPhaseTimer(session.id);
+    this.database.prepare(`
+      UPDATE focus_sessions
+      SET status = 'completed', completed_at = ?, total_work_time = ?, total_break_time = ?, phase_elapsed = ?, phase_started_at = NULL
+      WHERE id = ?
+    `).run(this.now(), work, brk, elapsed, session.id);
+    await this.updateAnalytics(session.user_id, { workTime: work, breakTime: brk, completed: true });
   }
 
   // ---- Distraction blocking ----

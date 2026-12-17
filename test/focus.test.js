@@ -118,6 +118,14 @@ describe('Focus engine', () => {
     assert.strictEqual((await manager.getSession(session.id)).status, 'active');
   });
 
+  it('finishes a break-only session after its break', async () => {
+    const session = await manager.startSession(1, { type: 'short_break' });
+    const after = await manager.skipPhase(session.id);
+    // A Short Break is one 5-minute break, not break -> 0s work -> another break.
+    assert.strictEqual(after.status, 'completed');
+    assert.strictEqual(after.phase, 'break');
+  });
+
   it('records completed and cancelled sessions in analytics', async () => {
     const session = await manager.startSession(1, { type: 'custom', workDuration: 120, breakDuration: 60, cycles: 1 });
     now += 30000;
