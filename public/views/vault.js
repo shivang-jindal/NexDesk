@@ -212,7 +212,8 @@ function bindEvents(entries, unlocked) {
           form.value.value = entry.value;
         } else {
           form.value.value = '';
-          form.value.placeholder = '[Encrypted - enter new value or unlock vault first]';
+          form.value.required = false;
+          form.value.placeholder = '[Encrypted - leave empty to keep it, or enter a new value]';
         }
         form.metadata.value = JSON.stringify(safeJSON(entry.metadata, {}), null, 2);
         form.tags.value = safeJSON(entry.tags, []).join(', ');
@@ -232,7 +233,11 @@ function bindEvents(entries, unlocked) {
           metadata,
           tags: form.tags.value.split(',').map(s => s.trim()).filter(Boolean),
         };
-        if (!data.name || !data.value) return toast.error('Name and value are required');
+        // PATCH keeps the stored ciphertext when value is omitted; an empty
+        // field on a locked encrypted entry means "keep it", not "erase it".
+        if (isEdit && entry.encrypted && !unlocked && !data.value) delete data.value;
+        if (!data.name) return toast.error('Name is required');
+        if (data.value === '' ) return toast.error('Value is required');
         try {
           if (isEdit) {
             await api.updateVault(entry.id, data);
