@@ -134,5 +134,10 @@ describe('Command palette macros and chains', () => {
     const onlyCustom = palette.searchCommands('', { category: 'custom', limit: 500 });
     assert.ok(onlyCustom.some(entry => entry.type === 'macro'));
     assert.ok(onlyCustom.some(entry => entry.type === 'chain'));
+
+    // Odd inputs from the query string must not crash or return everything.
+    assert.ok(palette.searchCommands(undefined).length > 0);
+    assert.strictEqual(palette.searchCommands('', { limit: -5 }).length, 1);
+    assert.strictEqual(palette.getHistory(Number.NaN).length <= 50, true);
   });
 });

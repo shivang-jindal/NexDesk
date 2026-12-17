@@ -558,7 +558,8 @@ class CommandPaletteEngine {
   // Search and listing
   searchCommands(query, options = {}) {
     const { category, limit = 50, includeBuiltins = true, includeCustom = true, includeMacros = true, includeChains = true } = options;
-    const q = query.toLowerCase();
+    const q = String(query || '').toLowerCase();
+    const max = Math.max(1, Math.min(500, Number(limit) || 50));
     
     const results = [];
     
@@ -605,7 +606,7 @@ class CommandPaletteEngine {
       return (categoryOrder[a.category] || 99) - (categoryOrder[b.category] || 99);
     });
     
-    return results.slice(0, limit);
+    return results.slice(0, max);
   }
 
   getCategories() {
@@ -613,7 +614,8 @@ class CommandPaletteEngine {
   }
 
   getHistory(limit = 50) {
-    return this.history.slice(0, limit);
+    const max = Math.max(1, Math.min(1000, Number(limit) || 50));
+    return this.history.slice(0, max);
   }
 }
 
