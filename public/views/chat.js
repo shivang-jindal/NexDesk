@@ -1,8 +1,14 @@
 // views/chat.js
 import { api } from '../api.js';
+import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
 
 const toast = new Toast();
+
+// Views are re-rendered into the same document, so a listener added on every
+// visit would run once per visit. The current chat's handler is kept here and
+// replaced, never stacked.
+let voiceShortcutHandler = null;
 
 export async function renderChat(container) {
   try {
@@ -74,7 +80,19 @@ export async function renderChat(container) {
 
   } catch (err) {
     console.error('Chat error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load chat: ${err.message}</div>`;
+    container.innerHTML = `
+      <div class="empty-state max-w-lg mx-auto mt-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <div class="empty-state-icon">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        </div>
+        <h3>Failed to load chat</h3>
+        <p class="error-detail"></p>
+        <button id="chat-retry" class="mt-4 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Try again</button>
+      </div>
+    `;
+    const detail = container.querySelector('.error-detail');
+    if (detail) detail.textContent = err?.message || 'Something went wrong.';
+    container.querySelector('#chat-retry')?.addEventListener('click', () => renderChat(container));
   }
 }
 
@@ -217,12 +235,14 @@ function bindEvents(sessions, providers) {
   document.getElementById('voice-btn')?.addEventListener('click', toggleListening);
 
   // Keyboard shortcut: Ctrl+Shift+Space
-  document.addEventListener('keydown', (e) => {
+  if (voiceShortcutHandler) document.removeEventListener('keydown', voiceShortcutHandler);
+  voiceShortcutHandler = (e) => {
     if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
       e.preventDefault();
       toggleListening();
     }
-  });
+  };
+  document.addEventListener('keydown', voiceShortcutHandler);
 
   // Load session
   async function loadSession(sessionId) {
@@ -373,12 +393,28 @@ function bindEvents(sessions, providers) {
     chatInput.focus();
   });
 
-  // Clear chat
-  clearChatBtn?.addEventListener('click', () => {
-    if (currentSessionId) {
-      // Would need a delete session API
-      newChatBtn.click();
+  async function deleteSession(id) {
+    const ok = await Modal.confirm('Delete this conversation and all of its messages?', {
+      title: 'Delete Conversation',
+      variant: 'danger',
+      confirmText: 'Delete',
+    });
+    if (!ok) return;
+    try {
+      await api.deleteSession(id);
+      toast.success('Conversation deleted');
+      renderChat(document.getElementById('view-container'));
+    } catch (err) {
+      toast.error(err.message);
     }
+  }
+
+  // Clear chat: deletes the conversation on the server, rather than hiding it
+  // until the next reload. The delete API existed; the button used to say it
+  // did not.
+  clearChatBtn?.addEventListener('click', () => {
+    if (currentSessionId) void deleteSession(currentSessionId);
+    else newChatBtn.click();
   });
 
   // Session list
@@ -387,9 +423,7 @@ function bindEvents(sessions, providers) {
     const delBtn = e.target.closest('.delete-session');
     if (delBtn) {
       e.stopPropagation();
-      const id = +delBtn.dataset.id;
-      // Would need delete session API
-      toast.info('Delete session not yet implemented');
+      void deleteSession(+delBtn.dataset.id);
       return;
     }
     if (item) loadSession(+item.dataset.id);
