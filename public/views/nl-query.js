@@ -46,7 +46,6 @@ export async function renderNlQuery(container) {
               rows="4" 
               class="w-full px-4 py-3 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none resize-none font-mono text-sm"
               placeholder="e.g., Show all tasks assigned to project 'NexDesk Core' that are overdue&#10;How many notes do I have in the 'Development' project?&#10;Show my carbon footprint for the last 30 days&#10;List all API keys in my vault that are for AWS"
-              placeholder="e.g., Show all overdue tasks in the NexDesk Core project"
             ></textarea>
             <div class="absolute bottom-2 right-2 flex gap-1">
               <kbd class="px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded text-xs font-mono text-slate-500 hidden sm:inline-flex">⌘Enter</kbd>

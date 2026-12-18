@@ -63,7 +63,7 @@ export async function renderRegister(container) {
           <form id="register-form" class="space-y-4">
             <div>
               <label for="register-name" class="${labelClass}">Username</label>
-              <input id="register-name" type="text" name="name" required minlength="2" autocomplete="username" class="${fieldClass}" placeholder="Alex">
+              <input id="register-name" type="text" name="name" required minlength="2" autocomplete="username" class="${fieldClass}" placeholder="Your name">
             </div>
             <div>
               <label for="register-password" class="${labelClass}">Password</label>

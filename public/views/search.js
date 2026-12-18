@@ -27,7 +27,7 @@ export async function renderSearch(container) {
           <div class="relative max-w-3xl">
             <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" aria-hidden="true">${searchIcon}</span>
             <input type="text" id="search-input" placeholder="Search notes, tasks, projects… (semantic + keyword)" class="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-900 dark:text-white placeholder-slate-400 text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" autocomplete="off" spellcheck="false" aria-label="Search workspace">
-            <kbd class="absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded text-slate-400 hidden sm:inline-flex" aria-hidden="true"><span data-mod-key>Ctrl</span>&nbsp;K</kbd>
+            <kbd class="absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded text-slate-400 hidden sm:inline-flex" aria-hidden="true">Esc to clear</kbd>
           </div>
         </div>
         <div class="p-4" id="search-results" aria-live="polite">
@@ -36,9 +36,6 @@ export async function renderSearch(container) {
       </div>
     </div>
   `;
-
-  const modKey = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') ? '⌘' : 'Ctrl';
-  container.querySelectorAll('[data-mod-key]').forEach(el => { el.textContent = modKey; });
 
   bindEvents();
 }
