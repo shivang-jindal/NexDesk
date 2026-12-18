@@ -50,7 +50,8 @@ export class State {
 
 // Global app state
 export const appState = new State({
-  user: { name: 'Alex', theme: 'system' },
+  // Filled from the server after sign-in; never a made-up name.
+  user: null,
   currentView: 'dashboard',
   sidebarOpen: false,
   loading: new Set(),

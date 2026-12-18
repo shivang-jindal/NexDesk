@@ -133,6 +133,19 @@ async function init() {
   sidebarClose?.addEventListener('click', () => toggleSidebar(false));
   sidebarOverlay?.addEventListener('click', () => toggleSidebar(false));
 
+  // The skip link must not go through the hash: this application uses the hash
+  // as its router, so "#view-container" would be read as a view name and
+  // replace the page instead of skipping the navigation.
+  document.querySelector('.skip-link')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    viewContainer.focus();
+    viewContainer.scrollIntoView();
+  });
+
+  // Wired once. It used to be attached inside updateUserUI, which runs on every
+  // authenticated navigation, so the handler piled up.
+  document.getElementById('logout-btn')?.addEventListener('click', handleLogout);
+
   themeToggle?.addEventListener('click', toggleTheme);
 
   userMenuBtn?.addEventListener('click', (e) => {
@@ -169,7 +182,7 @@ async function init() {
     }
   });
 
-  console.log('🚀 NexDesk initialized');
+  console.log('NexDesk initialized');
 }
 
 async function checkAuthAndNavigate() {
@@ -211,15 +224,21 @@ async function verifyAuth() {
 }
 
 function updateUserUI(user) {
+  const headerName = document.getElementById('user-name-header');
   if (user) {
     userNameEl.textContent = user.name;
-    userMenuBtn.querySelector('span')?.classList.remove('hidden');
+    if (headerName) {
+      headerName.textContent = user.name;
+      headerName.classList.remove('hidden');
+    }
+    userMenuBtn?.classList.remove('hidden');
     sidebarNav?.classList.remove('hidden');
-    document.querySelectorAll('.nav-item').forEach(el => el.style.display = '');
-    document.getElementById('logout-btn')?.addEventListener('click', handleLogout);
   } else {
     userNameEl.textContent = 'Guest';
-    userMenuBtn.querySelector('span')?.classList.add('hidden');
+    if (headerName) headerName.classList.add('hidden');
+    // There is no account to act on while signed out, so the menu that only
+    // offers Settings and Sign out is hidden with it.
+    userMenuBtn?.classList.add('hidden');
     // Every sidebar view requires auth, so hide the whole nav for guests
     sidebarNav?.classList.add('hidden');
   }
@@ -394,7 +413,12 @@ async function handleLogout() {
     await api.logout();
   } catch {}
   api.clearSession();
+  // Clear anything the session left behind, but keep the theme: it is a
+  // display preference, not session data, and signing out should not reset
+  // the workspace to light mode.
+  const theme = localStorage.getItem('theme');
   localStorage.clear();
+  if (theme) localStorage.setItem('theme', theme);
   location.reload();
 }
 
