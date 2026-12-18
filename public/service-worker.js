@@ -1,10 +1,15 @@
 // service-worker.js — Offline-first service worker for NexDesk
-const CACHE_NAME = 'nexdesk-v2';
-const STATIC_CACHE = 'nexdesk-static-v2';
+const CACHE_NAME = 'nexdesk-v3';
+const STATIC_CACHE = 'nexdesk-static-v3';
 const DYNAMIC_CACHE = 'nexdesk-dynamic-v1';
 const API_CACHE = 'nexdesk-api-v1';
 
-// Files to cache immediately (app shell)
+// Files to cache immediately (app shell).
+//
+// This must list every module the shell can import, not just the ones that
+// happened to exist when the list was written: a view missing from here works
+// online and fails offline, which is the opposite of what an offline-first
+// application promises. Keep it in step with public/ when a view is added.
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -12,21 +17,35 @@ const STATIC_ASSETS = [
   '/app.js',
   '/api.js',
   '/state.js',
+  '/ws-client.js',
   '/components/CommandPalette.js',
   '/components/Toast.js',
   '/components/Modal.js',
-  '/views/dashboard.js',
-  '/views/projects.js',
-  '/views/tasks.js',
-  '/views/notes.js',
-  '/views/calendar.js',
-  '/views/chat.js',
-  '/views/search.js',
-  '/views/sustainability.js',
-  '/views/vault.js',
-  '/views/backups.js',
-  '/views/settings.js',
+  '/components/ViewState.js',
+  '/views/agents.js',
   '/views/auth.js',
+  '/views/backups.js',
+  '/views/calendar.js',
+  '/views/chart-utils.js',
+  '/views/chat.js',
+  '/views/dashboard.js',
+  '/views/dashboards.js',
+  '/views/focus.js',
+  '/views/llm.js',
+  '/views/marketplace.js',
+  '/views/nl-query.js',
+  '/views/notes.js',
+  '/views/palette.js',
+  '/views/projects.js',
+  '/views/search.js',
+  '/views/settings.js',
+  '/views/sustainability.js',
+  '/views/tasks.js',
+  '/views/vault.js',
+  '/views/workflows.js',
+  '/sounds/brown-noise.wav',
+  '/sounds/pink-noise.wav',
+  '/sounds/white-noise.wav',
 ];
 
 // API endpoints to cache with network-first strategy
