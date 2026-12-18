@@ -5,6 +5,29 @@ import { Toast } from '../components/Toast.js';
 
 const toast = new Toast();
 
+// One list, rendered in two places. The previous list advertised shortcuts
+// that were never implemented (focus search on Ctrl+/, new item on Ctrl+N),
+// and named the wrong key for voice input.
+const SHORTCUTS = [
+  { keys: ['Ctrl/⌘', 'K'], desc: 'Open the command palette' },
+  { keys: ['Ctrl/⌘', 'Enter'], desc: 'Run the query (Natural Language Query)' },
+  { keys: ['Ctrl', 'Shift', 'Space'], desc: 'Voice input (Rhode chat)' },
+  { keys: ['Enter'], desc: 'Send a message (chat)' },
+  { keys: ['Shift', 'Enter'], desc: 'New line (chat)' },
+  { keys: ['Esc'], desc: 'Close a dialog or the palette' },
+  { keys: ['↑', '↓'], desc: 'Move through a list' },
+  { keys: ['Tab'], desc: 'Move between controls' },
+];
+
+function shortcutGrid() {
+  return SHORTCUTS.map((s) => `
+    <div class="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
+      <kbd class="px-2 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded text-xs font-mono whitespace-nowrap">${s.keys.join(' + ')}</kbd>
+      <span class="text-slate-600 dark:text-slate-400">${s.desc}</span>
+    </div>
+  `).join('');
+}
+
 export async function renderSettings(container) {
   try {
     const [settings, providers, plugins] = await Promise.all([
@@ -28,8 +51,8 @@ export async function renderSettings(container) {
           </h3>
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Your Name</label>
-              <input type="text" id="setting-name" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${settings.userName || 'Alex'}">
+              <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1" for="setting-name">Your Name</label>
+              <input type="text" id="setting-name" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none" value="${settings.userName || ''}" placeholder="The name shown in the sidebar">
             </div>
             <div>
               <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Default Theme</label>
@@ -40,15 +63,8 @@ export async function renderSettings(container) {
               </select>
             </div>
             <div>
-              <label class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Language</label>
-              <select id="setting-language" class="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
-                <option value="en">English</option>
-                <option value="es">Spanish</option>
-                <option value="fr">French</option>
-                <option value="de">German</option>
-                <option value="ja">Japanese</option>
-                <option value="zh">Chinese</option>
-              </select>
+              <span class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Language</span>
+              <p class="text-sm text-slate-500 dark:text-slate-400">English. The interface is not translated yet, so no language choice is offered.</p>
             </div>
             <div class="flex items-center gap-3">
               <input type="checkbox" id="setting-auto-save" class="w-4 h-4 text-primary-600 border-slate-300 rounded focus:ring-primary-500" ${settings.autoSave ? 'checked' : ''}>
@@ -72,21 +88,7 @@ export async function renderSettings(container) {
             <button id="shortcuts-help-btn" class="px-3 py-1.5 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg">Show Help</button>
           </div>
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm">
-            ${[
-              { keys: ['⌘', 'K'], desc: 'Open Command Palette' },
-              { keys: ['⌘', '/'], desc: 'Focus Search' },
-              { keys: ['⌘', 'Shift', 'Space'], desc: 'Voice Input (Chat)' },
-              { keys: ['Enter'], desc: 'Send Message (Chat)' },
-              { keys: ['Shift', 'Enter'], desc: 'New Line (Chat)' },
-              { keys: ['Esc'], desc: 'Close Modals / Palette' },
-              { keys: ['↑', '↓'], desc: 'Navigate Lists' },
-              { keys: ['⌘', 'N'], desc: 'New Item (context-aware)' },
-            ].map(s => `
-              <div class="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
-                <kbd class="px-2 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded text-xs font-mono">${s.keys.join(' + ')}</kbd>
-                <span class="text-slate-600 dark:text-slate-400">${s.desc}</span>
-              </div>
-            `).join('')}
+            ${shortcutGrid()}
           </div>
         </section>
 
@@ -161,9 +163,9 @@ export async function renderSettings(container) {
           <p class="text-slate-500 dark:text-slate-400 mt-1">Version 1.0.0</p>
           <p class="text-sm text-slate-400 dark:text-slate-500 mt-4">Your AI-powered personal operating system</p>
           <div class="flex justify-center gap-4 mt-4">
-            <a href="#" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">Documentation</a>
-            <a href="#" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">GitHub</a>
-            <a href="#" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">License</a>
+            <a href="https://github.com/shivang-jindal/NexDesk#readme" target="_blank" rel="noopener noreferrer" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">Documentation</a>
+            <a href="https://github.com/shivang-jindal/NexDesk" target="_blank" rel="noopener noreferrer" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">GitHub</a>
+            <a href="https://github.com/shivang-jindal/NexDesk/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">License</a>
           </div>
         </section>
       </div>
@@ -173,7 +175,19 @@ export async function renderSettings(container) {
 
   } catch (err) {
     console.error('Settings error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load settings: ${err.message}</div>`;
+    container.innerHTML = `
+      <div class="empty-state max-w-lg mx-auto mt-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <div class="empty-state-icon">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        </div>
+        <h3>Failed to load settings</h3>
+        <p class="error-detail"></p>
+        <button id="settings-retry" class="mt-4 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Try again</button>
+      </div>
+    `;
+    const detail = container.querySelector('.error-detail');
+    if (detail) detail.textContent = err?.message || 'Something went wrong.';
+    container.querySelector('#settings-retry')?.addEventListener('click', () => renderSettings(container));
   }
 }
 
@@ -181,18 +195,25 @@ function bindEvents(settings, providers, plugins) {
   // General settings
   document.getElementById('save-general')?.addEventListener('click', async () => {
     const newSettings = {
-      userName: document.getElementById('setting-name').value,
+      userName: document.getElementById('setting-name').value.trim(),
       theme: document.getElementById('setting-theme').value,
-      language: document.getElementById('setting-language').value,
       autoSave: document.getElementById('setting-auto-save').checked,
       notifications: document.getElementById('setting-notifications').checked,
     };
     try {
       await api.saveSettings(newSettings);
-      // Apply theme immediately
+      // Apply theme immediately, and persist it where the shell reads it on
+      // startup - otherwise the choice is stored in the database and then
+      // ignored on the next reload.
+      localStorage.setItem('theme', newSettings.theme);
       if (newSettings.theme !== settings.theme) {
         document.documentElement.classList.toggle('dark', newSettings.theme === 'dark' || (newSettings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches));
       }
+      // Reflect the name in the sidebar without a reload.
+      const nameEl = document.getElementById('user-name');
+      if (nameEl) nameEl.textContent = newSettings.userName || 'Guest';
+      const headerName = document.getElementById('user-name-header');
+      if (headerName && newSettings.userName) headerName.textContent = newSettings.userName;
       toast.success('Settings saved');
     } catch (err) {
       toast.error(err.message);
@@ -205,21 +226,7 @@ function bindEvents(settings, providers, plugins) {
       <div class="space-y-4">
         <h3 class="font-semibold text-slate-900 dark:text-white">Keyboard Shortcuts</h3>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-sm">
-          ${[
-            { keys: ['⌘', 'K'], desc: 'Open Command Palette' },
-            { keys: ['⌘', '/'], desc: 'Focus Search' },
-            { keys: ['⌘', 'Shift', 'Space'], desc: 'Voice Input (Chat)' },
-            { keys: ['Enter'], desc: 'Send Message (Chat)' },
-            { keys: ['Shift', 'Enter'], desc: 'New Line (Chat)' },
-            { keys: ['Esc'], desc: 'Close Modals / Palette' },
-            { keys: ['↑', '↓'], desc: 'Navigate Lists' },
-            { keys: ['⌘', 'N'], desc: 'New Item (context-aware)' },
-          ].map(s => `
-            <div class="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg">
-              <kbd class="px-2 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded text-xs font-mono">${s.keys.join(' + ')}</kbd>
-              <span class="text-slate-600 dark:text-slate-400">${s.desc}</span>
-            </div>
-          `).join('')}
+          ${shortcutGrid()}
         </div>
         <div class="flex justify-end pt-4 border-t border-slate-200 dark:border-slate-700">
           <button class="modal-cancel px-4 py-2 rounded-lg text-sm font-medium text-white bg-primary-600 hover:bg-primary-700">Close</button>
@@ -255,7 +262,7 @@ function bindEvents(settings, providers, plugins) {
   document.querySelectorAll('.delete-provider').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = +btn.dataset.id;
-      const confirmed = await confirm('Delete this provider?');
+      const confirmed = await Modal.confirm('Delete this provider? Its stored key is removed with it.', { title: 'Delete Provider', variant: 'danger' });
       if (confirmed) {
         try {
           await api.deleteProvider(id);
