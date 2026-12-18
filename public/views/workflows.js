@@ -1,4 +1,5 @@
 // views/workflows.js — AI Agent Workflows (form/template-based, no graph editor)
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -46,7 +47,7 @@ export async function renderWorkflows(container) {
 
   } catch (err) {
     console.error('Workflows error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load workflows: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load workflows', error: err, retry: () => renderWorkflows(container) });
   }
 }
 

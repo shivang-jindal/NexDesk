@@ -1,4 +1,5 @@
 // views/agents.js — AI Agent Management View
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -43,7 +44,7 @@ export async function renderAgents(container) {
 
   } catch (err) {
     console.error('Agents error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load agents: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load agents', error: err, retry: () => renderAgents(container) });
   }
 }
 

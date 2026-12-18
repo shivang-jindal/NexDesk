@@ -1,4 +1,5 @@
 // views/dashboards.js — Custom Dashboard Builder
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -47,7 +48,7 @@ export async function renderDashboards(container) {
 
   } catch (err) {
     console.error('Dashboards error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load dashboards: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load dashboards', error: err, retry: () => renderDashboards(container) });
   }
 }
 

@@ -1,4 +1,5 @@
 // views/sustainability.js
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -53,7 +54,7 @@ export async function renderSustainability(container) {
 
   } catch (err) {
     console.error('Sustainability error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load sustainability: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load sustainability', error: err, retry: () => renderSustainability(container) });
   }
 }
 

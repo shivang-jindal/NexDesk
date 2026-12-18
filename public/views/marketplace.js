@@ -1,4 +1,5 @@
 // views/marketplace.js — Plugin Marketplace backed by the real plugin registry
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -79,7 +80,7 @@ export async function renderMarketplace(container) {
     bindEvents(tags.length > 0);
   } catch (err) {
     console.error('Marketplace error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load marketplace: ${escapeHtml(err.message)}</div>`;
+    renderViewError(container, { title: 'Failed to load marketplace', error: err, retry: () => renderMarketplace(container) });
   }
 }
 

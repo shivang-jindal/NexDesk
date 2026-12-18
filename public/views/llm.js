@@ -1,4 +1,5 @@
 // views/llm.js — Local LLM Management UI
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -67,7 +68,7 @@ export async function renderLLM(container) {
               <div class="space-y-2">
                 <button id="ollama-pull" class="w-full px-3 py-2 text-sm bg-primary-600 hover:bg-primary-700 text-white rounded-lg">Pull Model...</button>
                 <button id="ollama-list" class="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700">List Models</button>
-                <button id="ollama-restart" class="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700">Restart Server</button>
+                <button id="ollama-restart" class="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700">How to Restart</button>
               </div>
             </div>
             <div class="p-4 border border-slate-200 dark:border-slate-700 rounded-lg">
@@ -93,7 +94,7 @@ export async function renderLLM(container) {
 
   } catch (err) {
     console.error('LLM Management error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load LLM management: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load LLM management', error: err, retry: () => renderLLM(container) });
   }
 }
 
@@ -325,8 +326,8 @@ function bindEvents(providers) {
     if (model) pullModel(model);
   });
 
-  ollamaPull?.addEventListener('click', () => {
-    const model = prompt('Enter model name to pull (e.g., llama3.2:3b):');
+  ollamaPull?.addEventListener('click', async () => {
+    const model = await Modal.prompt('Enter the model name to pull:', '', { title: 'Pull Ollama Model' });
     if (model) pullModel(model);
   });
 
@@ -343,8 +344,16 @@ function bindEvents(providers) {
     }
   });
 
+  // Ollama is a separate process: the browser cannot restart it, so the
+  // control opens the instructions instead of pretending to do it.
   ollamaRestart?.addEventListener('click', () => {
-    toast.info('Restart Ollama manually: `ollama serve` in terminal');
+    Modal.open(`
+      <div class="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+        <p>Ollama runs as its own program, so NexDesk cannot restart it for you.</p>
+        <p>In a terminal, stop it with <kbd class="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-700 rounded text-xs">Ctrl+C</kbd> and start it again with:</p>
+        <pre class="p-3 bg-slate-100 dark:bg-slate-700 rounded font-mono text-xs">ollama serve</pre>
+      </div>
+    `, { title: 'Restart Ollama', size: 'sm' });
   });
 }
 

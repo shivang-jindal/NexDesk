@@ -1,4 +1,5 @@
 // views/backups.js
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -104,7 +105,7 @@ export async function renderBackups(container) {
 
   } catch (err) {
     console.error('Backups error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load backups: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load backups', error: err, retry: () => renderBackups(container) });
   }
 }
 

@@ -1,4 +1,5 @@
 // views/focus.js — Focus Mode View
+import { renderViewError } from '../components/ViewState.js';
 import { api } from '../api.js';
 import { Modal } from '../components/Modal.js';
 import { Toast } from '../components/Toast.js';
@@ -77,7 +78,7 @@ export async function renderFocus(container) {
 
   } catch (err) {
     console.error('Focus error:', err);
-    container.innerHTML = `<div class="p-8 text-center text-red-500">Failed to load focus: ${err.message}</div>`;
+    renderViewError(container, { title: 'Failed to load focus', error: err, retry: () => renderFocus(container) });
   }
 }
 
