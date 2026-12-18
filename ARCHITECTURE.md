@@ -67,7 +67,7 @@ NexDesk is a **local-first personal productivity OS** built as a modular Node.js
 - **Node.js built-in `node:sqlite`** — Zero native dependencies
 - **WAL mode** — Better concurrency for web workloads
 - **Migrations on startup** — Schema versioning via `CREATE TABLE IF NOT EXISTS`
-- **Tables**: users, settings, projects, tasks, notes, calendar_events, ai_providers, chat_sessions, chat_messages, embeddings, plugins, tools, sustainability_log, backups, developer_vault
+- **Tables**: users, sessions, settings, projects, tasks, notes, calendar_events, ai_providers, chat_sessions, chat_messages, embeddings, plugins, tools, sustainability_log, backups, developer_vault, workflows, workflow_executions - plus module-owned tables created by their own migrations (focus, palette, agents, dashboards)
 - **Indexes** on foreign keys and common query patterns
 
 ### 2. AI Gateway (`server/ai-gateway.js`)
@@ -97,6 +97,9 @@ NexDesk is a **local-first personal productivity OS** built as a modular Node.js
 - **Execution sandbox** — Async execution with context passing
 
 ### 6. REST API (`server/routes.js`)
+
+A representative subset - `routes.js` is the source of truth for the full list.
+
 | Endpoint | Description |
 |----------|-------------|
 | `GET/POST /api/projects` | Project CRUD |
@@ -130,7 +133,7 @@ NexDesk is a **local-first personal productivity OS** built as a modular Node.js
 ### 8. Plugin System
 ```
 plugins/
-├── core-tools/     # 24 built-in tools (projects, tasks, notes, calendar, search, vault, sustainability, backups, settings)
+├── core-tools/     # 28 built-in tools (projects, tasks, notes, calendar, search, vault, sustainability, backups, settings)
 └── ai-tools/       # 6 AI-powered tools (summarize, explain_code, generate_tasks, analyze_sentiment, translate, review_text)
 ```
 - **Manifest-driven** — `manifest.json` declares metadata
@@ -176,11 +179,25 @@ Frontend: render streaming response
 
 ## Security Model
 
-- **API Keys**: Stored in SQLite (plaintext in dev; encrypt with `crypto.subtle` in prod)
-- **Local-first**: No data leaves machine unless user configures cloud AI providers
-- **Vault**: Values not encrypted in v1 — add AES-GCM for production
-- **CORS**: Configure for deployment domain
-- **Authentication**: Single-user in v1; add session auth for multi-user
+NexDesk is a **single-user, local-first application**, not a multi-tenant
+service. The model is deliberately simple, and it depends on the machine being
+trusted:
+
+- **Accounts and sessions**: register/sign in, server-issued session IDs,
+  scrypt password hashing (`server/crypto.js`), expiring `sessions` rows.
+- **The HTTP surface is not the security boundary.** Many API routes use
+  `optionalAuth`, so they answer without a session. The interface hides views
+  from signed-out users; the server does not enforce that on every route. Bind
+  the server to a trusted network only - never expose it to the internet.
+- **API provider keys**: stored in SQLite and protected by filesystem
+  permissions and disk encryption, not by an OS keychain.
+- **Vault**: secrets are encrypted with AES-256-GCM under a key derived from the
+  master password. The master password is held in memory for the session and
+  sent in the `X-Master-Password` header; unlock state is per login session.
+- **Exports**: plain JSON, or AES-256-GCM encrypted with a password you supply.
+- **Transport**: the app speaks plain HTTP. Use the included `nginx.conf` (or
+  another proxy) for TLS.
+- **CORS**: configure for your deployment domain.
 
 ## Deployment Considerations
 
