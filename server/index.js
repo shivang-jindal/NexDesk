@@ -39,13 +39,22 @@ const wsServer = createWSServer(httpServer);
 // Make wsServer globally accessible for real-time events
 global.NexusWS = wsServer;
 
+httpServer.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${PORT} is already in use. Set PORT to a free port and start again.`);
+    process.exit(1);
+  }
+  throw err;
+});
+
 httpServer.listen(PORT, () => {
-  console.log(`\n🚀 NexDesk running at http://localhost:${PORT}`);
-  console.log(`📁 Data: ${DB_PATH}`);
-  console.log(`🔌 Plugins: ${path.join(__dirname, '..', 'plugins')}`);
-  console.log(`🧠 Models: ${path.join(__dirname, '..', 'models')}`);
-  console.log(`🔌 WebSocket: ws://localhost:${PORT}/ws`);
-  console.log(`\nPress Ctrl+C to stop\n`);
+  console.log(`NexDesk listening on http://localhost:${PORT}`);
+  console.log(`  data:    ${DB_PATH}`);
+  console.log(`  plugins: ${path.join(__dirname, '..', 'plugins')}`);
+  console.log(`  models:  ${path.join(__dirname, '..', 'models')}`);
+  console.log(`  ws:      ws://localhost:${PORT}/ws`);
+  console.log('');
+  console.log('Press Ctrl+C to stop.');
 });
 
 // Initialize tools/plugins on startup
@@ -56,7 +65,7 @@ backups.startScheduler();
 
 // Graceful shutdown
 process.on('SIGINT', () => {
-  console.log('\n👋 Shutting down...');
+  console.log('\nShutting down...');
   httpServer.close();
   process.exit(0);
 });
