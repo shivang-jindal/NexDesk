@@ -1,5 +1,6 @@
-# docker-compose.yml — NexDesk with Ollama for local AI
-version: '3.8'
+# docker-compose.yml - NexDesk with Ollama for local AI
+# The top-level `version` key is intentionally absent: Compose v2 ignores it
+# and warns when it is present.
 
 services:
   # Main NexDesk application
@@ -22,7 +23,7 @@ services:
       - NODE_ENV=production
       - PORT=3456
       # Database path (inside container)
-      # - DB_PATH=/app/data/nexdesk.db
+      # - NEXDESK_DB_PATH=/app/data/nexdesk.db
     restart: unless-stopped
     depends_on:
       - ollama

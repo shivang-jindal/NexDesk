@@ -32,11 +32,13 @@ RUN addgroup -g 1001 -S nexdesk && \
 COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-# Copy built application from builder
+# Copy built application from builder.
+# models/ is deliberately not copied: it is not part of the repository, and a
+# COPY of a path that does not exist fails the whole build. The directory is
+# created below and is meant to be supplied as a volume.
 COPY --from=builder --chown=nexdesk:nexdesk /app/server ./server
 COPY --from=builder --chown=nexdesk:nexdesk /app/public ./public
 COPY --from=builder --chown=nexdesk:nexdesk /app/plugins ./plugins
-COPY --from=builder --chown=nexdesk:nexdesk /app/models ./models
 COPY --from=builder --chown=nexdesk:nexdesk /app/scripts ./scripts
 
 # Create data directory with proper permissions
