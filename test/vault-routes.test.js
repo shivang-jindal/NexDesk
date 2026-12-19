@@ -134,4 +134,32 @@ describe('Vault HTTP routes', () => {
     assert.strictEqual(read.status, 403);
     assert.match(read.data.error, /locked/i);
   });
+
+  it('filters the vault list by a literal search query', async () => {
+    await call('POST', '/api/vault', {
+      session: sessionB,
+      body: { name: 'GitHub deploy key', type: 'token', value: 'gh', tags: ['work'] },
+    });
+    await call('POST', '/api/vault', {
+      session: sessionB,
+      body: { name: 'Personal recipe', type: 'note', value: 'soup' },
+    });
+
+    const all = await call('GET', '/api/vault', { session: sessionB });
+    const byName = await call('GET', '/api/vault?q=github', { session: sessionB });
+    assert.strictEqual(byName.status, 200);
+    assert.deepStrictEqual(byName.data.map(entry => entry.name), ['GitHub deploy key']);
+
+    // Tags are searched too.
+    const byTag = await call('GET', '/api/vault?q=work', { session: sessionB });
+    assert.ok(byTag.data.some(entry => entry.name === 'GitHub deploy key'));
+
+    // LIKE wildcards are escaped: a literal '%' matches nothing here.
+    const wildcard = await call('GET', '/api/vault?q=%25', { session: sessionB });
+    assert.deepStrictEqual(wildcard.data, []);
+
+    // An empty query is not a filter.
+    const empty = await call('GET', '/api/vault?q=', { session: sessionB });
+    assert.strictEqual(empty.data.length, all.data.length);
+  });
 });

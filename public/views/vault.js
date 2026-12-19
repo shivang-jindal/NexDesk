@@ -6,10 +6,10 @@ import { openVaultUnlockModal, lockVault } from '../views/auth.js';
 
 const toast = new Toast();
 
-export async function renderVault(container) {
+export async function renderVault(container, query = '') {
   try {
     const [entries, status] = await Promise.all([
-      api.getVault(),
+      api.getVault(query),
       api.vaultStatus().catch(() => ({ unlocked: false })),
     ]);
 
@@ -39,6 +39,13 @@ export async function renderVault(container) {
           </button>
         </div>
 
+        <form id="vault-search-form" class="flex flex-wrap items-center gap-2" role="search">
+          <input id="vault-search-input" type="search" value="${escapeHtml(query)}" placeholder="Search name, type, tags or metadata" aria-label="Search vault entries"
+            class="flex-1 min-w-52 px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none">
+          <button type="submit" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg text-sm font-medium">Search</button>
+          ${query ? '<button type="button" id="vault-search-clear" class="px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-lg text-sm hover:bg-slate-100 dark:hover:bg-slate-700">Clear</button>' : ''}
+        </form>
+
         <div class="bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
           ${entries.length ? `
             <div class="overflow-x-auto">
@@ -58,12 +65,13 @@ export async function renderVault(container) {
                 </tbody>
               </table>
             </div>
-          ` : emptyState()}
+          ` : emptyState(query)}
         </div>
       </div>
     `;
 
-    bindEvents(entries, status.unlocked);
+    bindEvents(entries, status.unlocked, query);
+    bindSearch(container, query);
 
   } catch (err) {
     console.error('Vault error:', err);
@@ -150,7 +158,18 @@ function vaultRow(v, unlocked) {
   `;
 }
 
-function emptyState() {
+function emptyState(query = '') {
+  if (query) {
+    return `
+      <div class="empty-state">
+        <div class="empty-state-icon">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/></svg>
+        </div>
+        <h3>No entries match "${escapeHtml(query)}"</h3>
+        <p>The search covers the name, type, tags and metadata of every saved entry.</p>
+      </div>
+    `;
+  }
   return `
     <div class="empty-state">
       <div class="empty-state-icon">
@@ -179,24 +198,36 @@ function formatDate(ts) {
   return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function bindEvents(entries, unlocked) {
+function bindSearch(container, query) {
+  const form = container.querySelector('#vault-search-form');
+  const input = container.querySelector('#vault-search-input');
+  form?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    renderVault(container, input?.value?.trim() || '');
+  });
+  container.querySelector('#vault-search-clear')?.addEventListener('click', () => renderVault(container, ''));
+}
+
+function bindEvents(entries, unlocked, query = '') {
   const newBtn = document.getElementById('new-vault-btn');
   const firstBtn = document.getElementById('first-vault-btn');
   const unlockBtn = document.getElementById('unlock-vault-btn');
   const lockBtn = document.getElementById('lock-vault-btn');
   const body = document.getElementById('vault-body');
+  // Re-render keeps the active search instead of resetting it after a change.
+  const refresh = () => renderVault(document.getElementById('view-container'), query);
 
   // Unlock/Lock vault
   unlockBtn?.addEventListener('click', () => {
     openVaultUnlockModal(() => {
       // Refresh after unlock
-      renderVault(document.getElementById('view-container'));
+      refresh();
     });
   });
 
   lockBtn?.addEventListener('click', async () => {
     await lockVault();
-    renderVault(document.getElementById('view-container'));
+    refresh();
   });
 
   const openForm = (entry = null) => {
@@ -247,7 +278,7 @@ function bindEvents(entries, unlocked) {
             toast.success('Secret added');
           }
           Modal.open('');
-          renderVault(document.getElementById('view-container'));
+          refresh();
         } catch (err) {
           toast.error(err.message);
         }
@@ -281,7 +312,7 @@ function bindEvents(entries, unlocked) {
         try {
           await api.deleteVault(id);
           toast.success('Secret deleted');
-          renderVault(document.getElementById('view-container'));
+          refresh();
         } catch (err) {
           toast.error(err.message);
         }

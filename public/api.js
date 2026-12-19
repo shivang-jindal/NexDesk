@@ -151,7 +151,7 @@ export const api = {
   resetSettings: () => request('/settings/reset', { method: 'POST' }),
 
   // Vault (with encryption support)
-  getVault: () => request('/vault'),
+  getVault: (q) => request(`/vault${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   getVaultEntry: (id) => request(`/vault/${id}`),
   createVault: (v) => request('/vault', { method: 'POST', body: v }),
   updateVault: (id, v) => request(`/vault/${id}`, { method: 'PATCH', body: v }),

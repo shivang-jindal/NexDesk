@@ -582,7 +582,20 @@ export function registerRoutes(app) {
   app.get('/api/vault', requireAuth, (req, res) => {
     const unlocked = isVaultUnlocked(db, req.sessionId);
     const masterPassword = getMasterPassword(req);
-    const entries = db.prepare('SELECT id, name, type, value, encrypted, metadata, tags, created_at, updated_at FROM developer_vault ORDER BY updated_at DESC').all();
+    const columns = 'id, name, type, value, encrypted, metadata, tags, created_at, updated_at';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+    let entries;
+    if (q) {
+      // LIKE wildcards in the query are escaped, so a search is always literal.
+      const needle = `%${q.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+      entries = db.prepare(
+        `SELECT ${columns} FROM developer_vault
+          WHERE name LIKE ? ESCAPE '\\' OR type LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\' OR metadata LIKE ? ESCAPE '\\'
+          ORDER BY updated_at DESC`
+      ).all(needle, needle, needle, needle);
+    } else {
+      entries = db.prepare(`SELECT ${columns} FROM developer_vault ORDER BY updated_at DESC`).all();
+    }
 
     const result = entries.map(e => presentVaultEntry(e, { unlocked, masterPassword }));
     const broken = result.find(e => e.decryptError);
