@@ -65,12 +65,17 @@ export function decrypt(encryptedData, password) {
   const ciphertext = Buffer.from(ciphertextB64, 'base64');
   const authTag = Buffer.from(tagB64, 'base64');
   
+  // Wrong sizes mean corrupted data or a wrong-format value; fail with the
+  // same message as a wrong password instead of a raw OpenSSL error.
+  if (salt.length !== SALT_LENGTH || iv.length !== IV_LENGTH || authTag.length !== TAG_LENGTH) {
+    throw new Error('Decryption failed: wrong password or corrupted data');
+  }
+  
   const key = deriveKey(password, salt);
   
-  const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
-  decipher.setAuthTag(authTag);
-  
   try {
+    const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
+    decipher.setAuthTag(authTag);
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return decrypted.toString('utf8');
   } catch (e) {
@@ -114,6 +119,9 @@ export function verifyPassword(password, storedHash) {
   const hash = Buffer.from(hashB64, 'base64');
   const derived = scryptSync(password, salt, KEY_LENGTH, { N: 16384, r: 8, p: 1 });
   
+  // timingSafeEqual throws on different lengths: a truncated or corrupted
+  // stored hash must read as "does not match", not crash the login route.
+  if (hash.length !== derived.length) return false;
   return timingSafeEqual(hash, derived);
 }
 
@@ -125,9 +133,10 @@ export function verifyPassword(password, storedHash) {
 export function isEncrypted(data) {
   if (typeof data !== 'string') return false;
   const parts = data.split(':');
-  return parts.length === 4 && parts.every(p => {
-    try { Buffer.from(p, 'base64'); return true; } catch { return false; }
-  });
+  if (parts.length !== 4) return false;
+  const [salt, iv, ciphertext, tag] = parts.map(p => Buffer.from(p, 'base64'));
+  // A plain value that happens to contain three colons is not encrypted data.
+  return salt.length === SALT_LENGTH && iv.length === IV_LENGTH && tag.length === TAG_LENGTH && ciphertext.length > 0;
 }
 
 /**
