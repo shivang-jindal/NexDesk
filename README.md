@@ -60,7 +60,8 @@ needs no cloud service to work.
 **Security and data**
 - **Accounts** - register and sign in; sessions are issued by the server.
 - **Developer vault** - secrets encrypted with AES-256-GCM under a master
-  password, unlocked per session.
+  password, unlocked per session, with a literal search across names, types,
+  tags and metadata.
 - **Backups** - real SQLite snapshots plus JSON and Markdown exports, with
   download, delete, restore, retention pruning and a schedule.
 - **Data portability** - full JSON export/import, an AES-256-GCM encrypted
@@ -198,7 +199,7 @@ To move an installation, copy the database (or restore a backup) and the
 npm test
 ```
 
-The suite runs on the Node.js built-in test runner: 115 tests across 17 suites.
+The suite runs on the Node.js built-in test runner: 120 tests across 18 suites.
 Each test process gets its own database in the OS temp directory, removed
 afterwards, so `data/` is never touched. The tests cover the database schema,
 backups and restore, data portability and encryption, focus timing, the
